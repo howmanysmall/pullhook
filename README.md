@@ -54,15 +54,24 @@ pullhook --install --message "Dependency files changed. Running install..."
 ```
 
 Make both executable with `chmod +x .git/hooks/post-merge .git/hooks/post-rewrite`. With
-[lefthook](https://github.com/evilmartians/lefthook), the same setup is:
+[hk](https://hk.jdx.dev), the same setup in `hk.pkl` is:
 
-```yaml
-post-merge:
-  jobs:
-    - run: pullhook --install
-post-rewrite:
-  jobs:
-    - run: if [ "{1}" = rebase ]; then pullhook --install; fi
+```pkl
+hooks {
+  ["post-merge"] {
+    steps {
+      ["pullhook"] { check = "pullhook --install" }
+    }
+  }
+  ["post-rewrite"] {
+    steps {
+      // A rebase's last HEAD reflog entry ends in "(finish)"; `commit --amend`'s does not.
+      ["pullhook"] {
+        check = "if git reflog -1 --format=%gs HEAD | grep -qF '(finish)'; then pullhook --install; fi"
+      }
+    }
+  }
+}
 ```
 
 ## Usage
@@ -347,8 +356,9 @@ pullhook completion fish > ~/.config/fish/completions/pullhook.fish
 ## Development
 
 ```bash
-cargo nextest run              # tests
-bash ./scripts/pre-commit.sh   # format plus every check CI runs (clippy, audit, deny, shear, gitleaks)
+mise install && aube install && mise run hooks   # tools, JS tooling, and the hk git hooks
+mise run rust:check                              # rustfmt, clippy, cargo-deny, cargo-audit, cargo-shear, then tests
+hk check --all                                   # every hook check against the whole repository
 ```
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) and [RELEASE.md](./RELEASE.md).

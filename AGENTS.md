@@ -10,26 +10,19 @@ It is a drop-in replacement for the npm package `git-pull-run` (legacy top-level
 
 ## Development Commands
 
+Every tool is pinned in `mise.toml` (Rust included; there is no `rust-toolchain.toml`). Setup:
+`mise install && aube install && mise run hooks`.
+
 ```bash
-cargo build
-cargo nextest run                       # all tests
+mise run rust:build                     # cargo build --locked
+mise run rust:test                      # nextest
 cargo nextest run -E 'test(name)'       # one test
-bash ./scripts/pre-commit.sh            # format + every check; ALWAYS run before finishing a task
-```
-
-The checks CI requires, if you want to run them one at a time:
-
-```bash
-cargo fmt --all --check
-cargo clippy --all-targets --all-features -- -D warnings
+mise run rust:lint                      # rustfmt, clippy -D warnings, cargo-deny, cargo-audit, cargo-shear
+mise run rust:doc                       # rustdoc with -D warnings
+mise run dist:check                     # generated release workflow matches dist-workspace.toml
+hk fix --all && hk check --all          # every hook fixer, then every check; ALWAYS run before finishing a task
 cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings   # Windows-only code paths
-cargo audit
-cargo deny check
-cargo shear
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items
 ```
-
-JS tooling (formatters, commitlint) is installed with `aube install`.
 
 ## Architecture
 
@@ -150,45 +143,52 @@ Callers check `any_install_pattern()` before reporting a detection error. If no 
 ### Formatting
 
 - Rust: `rustfmt.toml` (hard tabs, 120 columns, 2024 style).
-- JSON/JSONC: Biome and oxfmt. TOML: `tombi`. Markdown: `rumdl`.
-- `schema.json` is generated (`pullhook schema --output schema.json`). `schema --check` compares JSON values, so
-  formatter rewrites are fine.
+- JSON/JSONC/TypeScript: Biome (`@biomejs/biome`, pinned in `package.json`) and oxfmt. TOML: `tombi`. Markdown:
+  `rumdl`. Shell: `shfmt -i 4` and shellcheck. Workflows: jactionlint (`.github/jactionlint.yaml`) and pinact.
+- `schema.json` is generated (`pullhook schema --output schema.json`) and excluded from hk.
+  `schema --check` compares JSON values anyway.
 
 ### Toolchain
 
-- Rust 1.100.1 is pinned in `rust-toolchain.toml` **and** `mise.toml`, which would otherwise override it. Edition
-  2024.
-- `sccache` is the rustc wrapper (`.cargo/config.toml`), and incremental builds are disabled.
-- The release profile uses thin LTO, one codegen unit, strip, and `panic = "abort"`.
+- Rust 1.100.1 is pinned in `mise.toml` (with rustfmt and clippy), and cargo is routed through `mr-boxington`'s
+  build cache (`mr_boxington = true`). CI sets `MBX_DISABLE=1` and restores `target/` with `Swatinem/rust-cache`.
+  Edition 2024.
+- `.cargo/config.toml` links the Windows MSVC build with a static CRT.
+- Profiles live in `Cargo.toml`. Release uses thin LTO, one codegen unit, strip, and `panic = "abort"`.
+- `clippy.toml` allows `unwrap`/`expect`/`panic`/`print` in tests. `Cargo.toml` denies them elsewhere.
+- `.config/nextest.toml` defines the `ci` profile (no fail-fast) that CI selects with `NEXTEST_PROFILE=ci`.
 
 ### Commits
 
 - Conventional commits, enforced by commitlint.
 
-## Git Hooks (`lefthook.jsonc`)
+## Git Hooks (`hk.pkl`)
 
-- **pre-commit:** formatters on staged files (Biome, oxfmt, rumdl, tombi, rustfmt), then `cargo audit`,
-  `cargo clippy`, `cargo deny`, `cargo shear` and `gitleaks` in parallel.
-- **pre-push:** `cargo nextest run --no-tests=pass`.
-- **post-merge, and post-rewrite on rebase:** `aube install`.
+[hk](https://hk.jdx.dev) 2.14.0. `mise run hooks` (`hk install`) registers git config hooks that run
+`mise x -- hk run <hook>` (`HK_MISE=1`); `HK=0` skips them.
+
+- **pre-commit** (`steps = fileChecks`, which also backs `hk check`/`hk fix`): fixes and checks the staged files.
+  - File hygiene.
+  - Rust: cargo-fmt, then cargo-clippy, cargo-deny, cargo-audit and cargo-shear.
+  - tombi for the Rust TOML, biome, oxfmt, shfmt, shellcheck, jactionlint, pinact, rumdl and pkl-format.
+- **pre-push:** the same checks without fixing, plus `cargo nextest` and a betterleaks scan of the pushed commits
+  (`scripts/betterleaks-pre-push.ts`, run with bun, config in `.betterleaks.toml`).
 - **commit-msg:** commitlint.
+- **post-merge, and post-rewrite after a rebase:** `aube install`. hk does not pass post-rewrite's
+  `rebase`/`amend` argument to steps, so the step checks for a rebase `(finish)` reflog entry.
 
 ## CI (`.github/workflows/ci.yaml`)
 
-Required:
+Jobs set up through `.github/actions/setup-rust` (mise-action plus rust-cache), with actions pinned to commit SHAs
+(jactionlint and pinact enforce this). Each one runs the same `mise run` task you run locally:
 
-- fmt
-- clippy
-- tests on Ubuntu and macOS
-- Windows build and clippy
-- audit
-- deny
-- shear
-- gitleaks
-- docs
-- the cargo-dist release workflow check
+- `rust-lint`: `mise run rust:lint`
+- `rust-test`: clippy and nextest on Linux and macOS, and clippy on Windows, because the integration tests drive `sh`
+- `rust-doc`: `mise run rust:doc`
+- `dist`: `mise run dist:check`, with cargo-dist pinned in `mise.toml`
+- `secrets`: betterleaks over the full history
 
-Informational on PRs: `cargo-bloat` and the `cargo-zigbuild` smoke test.
+`.github/workflows/release.yml` is generated by cargo-dist. Never edit it by hand; hk excludes it.
 
 ## Key Dependencies
 
@@ -206,11 +206,14 @@ Informational on PRs: `cargo-bloat` and the `cargo-zigbuild` smoke test.
 
 | File | Purpose |
 | --- | --- |
-| `rust-toolchain.toml`, `mise.toml` | Rust version pin (keep them in sync) |
-| `rustfmt.toml` | Rust formatting |
-| `.cargo/config.toml` | sccache, profiles |
-| `deny.toml` | Dependency license/advisory policy |
-| `lefthook.jsonc` | Git hooks |
+| `mise.toml` / `mise.lock` | Every tool version, Rust included, and the `rust:*`/`hooks` tasks |
+| `hk.pkl` | Git hooks and `hk check`/`hk fix` |
+| `rustfmt.toml`, `clippy.toml` | Rust formatting and test-only clippy allowances |
+| `.cargo/config.toml` | Static CRT for the Windows MSVC target |
+| `.config/nextest.toml` | nextest `ci` profile |
+| `deny.toml` | Dependency license/advisory policy for the shipped targets |
+| `.betterleaks.toml`, `_typos.toml` | Secret scanning and spelling |
+| `.github/jactionlint.yaml` | Workflow lint profile |
 | `dist-workspace.toml` | `cargo-dist` release configuration |
 | `schema.json` | Generated config JSON Schema |
 

@@ -1214,7 +1214,7 @@ mod tests {
       "run": "cargo test"
     }
   ],
-  "onSucces": "ship it"
+  "onSuccess": "ship it"
 }
 "#,
 		)
@@ -1223,7 +1223,7 @@ mod tests {
 		let error = load(&path).expect_err("unknown top-level field fails");
 
 		assert!(error.to_string().contains("unknown field"));
-		assert!(error.to_string().contains("onSucces"));
+		assert!(error.to_string().contains("onSuccess"));
 	}
 
 	#[test]

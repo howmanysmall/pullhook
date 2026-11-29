@@ -7,20 +7,22 @@
 		"biome": "biome",
 		"commitlint": "commitlint",
 		"format": "oxfmt",
-		"prepare": "lefthook install",
 		"skills": "skills"
 	},
 	"devDependencies": {
-		"@commitlint/config-conventional": "^20.5.3",
-		"@commitlint/types": "^20.5.0",
+		"@biomejs/biome": "2.6.6",
+		"@commitlint/cli": "^21.2.4",
+		"@commitlint/config-conventional": "^21.2.4",
+		"@commitlint/types": "^21.2.3",
+		"@types/bun": "^1.4.5",
 		"@types/node": "^25.6.1",
 		"chrome-devtools-mcp": "^0.26.0",
-		"commitlint": "^20.5.3",
-		"oxfmt": "^0.49.0",
+		"oxfmt": "^0.77.0",
 		"oxlint": "^1.64.0",
 		"oxlint-tsgolint": "^0.22.1",
 		"package-registry-mcp": "^2.1.0",
-		"skills": "^1.5.6"
+		"skills": "^1.5.6",
+		"tinyexec": "^1.4.0"
 	},
 	"packageManager": "aube@1.12.0"
 }

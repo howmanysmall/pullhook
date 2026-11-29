@@ -75,7 +75,7 @@ green "→ Running cargo release $version …"
 echo ""
 
 # cargo-release handles:
-#   - pre-release-hook (./scripts/pre-commit.sh)
+#   - pre-release-hook (./scripts/pre-release.sh)
 #   - version bump in Cargo.toml
 #   - build verification
 #   - commit with message

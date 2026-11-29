@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 
-readonly STYLUA2=$(which stylua2)
-readonly TARGET_DIRECTORY=$(dirname "${STYLUA2}")
+set -euo pipefail
+
+STYLUA2="$(command -v stylua2)"
+TARGET_DIRECTORY="$(dirname "${STYLUA2}")"
+readonly STYLUA2 TARGET_DIRECTORY
 
 cargo build --release
 

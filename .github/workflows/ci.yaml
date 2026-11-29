@@ -1,257 +1,163 @@
-name: pullhook/ci
+name: ci
 
 on:
+  pull_request:
   push:
     branches: [main]
-  pull_request:
-  merge_group:
 
-concurrency:
-  cancel-in-progress: true
-  group: ${{ github.workflow }}-${{ github.ref }}
+permissions:
+  contents: read
 
 env:
-  CARGO_INCREMENTAL: 0
+  CARGO_INCREMENTAL: "0"
+  # Debug info is the largest part of a test build and nothing in CI reads it.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_TERM_COLOR: always
-  RUST_BACKTRACE: 1
-  RUSTC_WRAPPER: sccache
-  SCCACHE_GHA_ENABLED: "true"
+  # mise.toml routes cargo through mbx, whose local cache starts empty on every
+  # runner. Swatinem/rust-cache restores target/ instead.
+  MBX_DISABLE: "1"
+  NEXTEST_PROFILE: ci
+  RUST_BACKTRACE: short
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  # Check code formatting
-  fmt:
-    name: Format
-    runs-on: ubuntu-latest
+  # Mirrors `mise run rust:lint`: rustfmt, clippy (-D warnings), cargo-deny,
+  # cargo-audit, and cargo-shear. rust-test repeats clippy per OS for the
+  # cfg(windows) code.
+  rust-lint:
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@master
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          components: rustfmt
-          toolchain: "1.100.1"
-      - run: cargo fmt --all --check
+          persist-credentials: false
 
-  # Run Clippy lints
-  clippy:
-    name: Clippy
-    runs-on: ubuntu-latest
+      - name: Set up Rust toolchain
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-key: lint
+          tools: cargo-deny cargo:cargo-audit cargo:cargo-shear
+
+      - name: Lint
+        run: mise run rust:lint
+
+    timeout-minutes: 20
+
+  # Mirrors `mise run rust:test` (nextest) on every OS pullhook ships on. The
+  # integration tests drive `sh`, so Windows runs clippy only: that still
+  # compiles the Windows-only command spawning.
+  rust-test:
+    name: rust-test (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@master
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          components: clippy
-          toolchain: "1.100.1"
-      - uses: mozilla-actions/sccache-action@v0.0.9
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets --all-features -- -D warnings
+          persist-credentials: false
 
-  # Run tests with nextest on every Unix release platform
-  test:
-    name: Tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+      # Hosted Windows runners real-time-scan every file the toolchain and the
+      # build touch.
+      # Pure optimization: never fail a job over it.
+      - continue-on-error: true
+        if: runner.os == 'Windows'
+        name: Disable Windows Defender real-time scanning
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+        shell: pwsh
+
+      - name: Set up Rust toolchain
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-key: test-${{ matrix.name }}
+          tools: cargo:cargo-nextest
+
+      - name: Clippy
+        # The same command as rust:lint, run per OS because the Windows code
+        # paths only compile there.
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        shell: bash
+
+      - if: matrix.test
+        name: Test
+        run: mise run rust:test
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.100.1"
-      - uses: mozilla-actions/sccache-action@v0.0.9
-      - uses: Swatinem/rust-cache@v2
-      - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@main
-      - name: Install cargo-nextest
-        run: cargo binstall --force --no-confirm cargo-nextest@0.9.152
-      - run: cargo nextest run --all-targets --all-features
+        include:
+          - name: linux
+            runner: ubuntu-24.04
+            test: true
+          - name: macos
+            runner: macos-15
+            test: true
+          - name: windows
+            runner: windows-2025
+            test: false
 
-  # Windows is a release target: make sure the Windows-only code paths compile and lint clean
-  windows:
-    name: Windows Build
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          components: clippy
-          toolchain: "1.100.1"
-      - uses: mozilla-actions/sccache-action@v0.0.9
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo build --release
+    timeout-minutes: 45
 
-  # Security audit
-  audit:
-    name: Security Audit
-    runs-on: ubuntu-latest
+  # Mirrors `mise run rust:doc`.
+  rust-doc:
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@master
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          toolchain: "1.100.1"
-      - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@main
-      - name: Install cargo-audit
-        run: cargo binstall --force --no-confirm cargo-audit@0.23.0
-      - run: cargo audit
+          persist-credentials: false
 
-  # Dependency policy enforcement
-  deny:
-    name: Dependency Policy (cargo-deny)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@master
+      - name: Set up Rust toolchain
+        uses: ./.github/actions/setup-rust
         with:
-          toolchain: "1.100.1"
-      - uses: mozilla-actions/sccache-action@v0.0.9
-      - uses: Swatinem/rust-cache@v2
-      - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@main
-      - name: Install cargo-deny
-        run: cargo binstall --force --no-confirm cargo-deny@0.22.2
-      - run: cargo deny check
+          cache-key: doc
 
-  # Dead code detection
-  shear:
-    name: Dead Code (cargo-shear)
-    runs-on: ubuntu-latest
+      - name: Docs
+        run: mise run rust:doc
+
+    timeout-minutes: 20
+
+  # The generated release workflow must match dist-workspace.toml. Mirrors
+  # `mise run dist:check`; cargo-dist comes from mise.toml, pinned to the
+  # version dist-workspace.toml names.
+  dist:
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@master
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          toolchain: "1.100.1"
-      - uses: mozilla-actions/sccache-action@v0.0.9
-      - uses: Swatinem/rust-cache@v2
-      - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@main
-      - name: Install cargo-shear
-        run: cargo binstall --force --no-confirm cargo-shear@1.14.1
-      - run: cargo shear
+          persist-credentials: false
 
-  # Secret scanning
-  gitleaks:
-    name: Secret Scanning (gitleaks)
-    permissions:
-      contents: read
-      pull-requests: read
-    runs-on: ubuntu-latest
+      - name: Set up Rust toolchain
+        uses: ./.github/actions/setup-rust
+        with:
+          tools: cargo-dist
+
+      - name: Check generated release workflow
+        run: mise run dist:check
+
+    timeout-minutes: 10
+
+  # Full-history secret scan. The pre-push hook runs the same scan on the refs
+  # being pushed.
+  secrets:
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
-  # Documentation linting
-  docs:
-    name: Documentation
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@master
+      - name: Set up Mise toolchain
+        uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
         with:
-          toolchain: "1.100.1"
-      - uses: mozilla-actions/sccache-action@v0.0.9
-      - uses: Swatinem/rust-cache@v2
-      - env:
-          RUSTDOCFLAGS: "-D warnings"
-        name: Check Rust docs
-        run: cargo doc --no-deps --document-private-items --all-features
+          experimental: true
+          install_args: betterleaks
 
-  # Ensure generated cargo-dist release workflow is up to date
-  dist-release-workflow:
-    env:
-      # This job only needs cargo metadata for cargo-dist generation checks.
-      CARGO_BUILD_RUSTC_WRAPPER: ""
-      RUSTC_WRAPPER: ""
-    name: Release Workflow
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.100.1"
-      - name: Install cargo-dist
-        run: |
-          dist_version="$(sed -n 's/^cargo-dist-version = "\(.*\)"/\1/p' dist-workspace.toml)"
-          if [[ -z "${dist_version}" ]]; then
-              echo "Failed to read cargo-dist-version from dist-workspace.toml"
-              exit 1
-          fi
+      - name: Scan history
+        run: betterleaks git --config .betterleaks.toml --redact --no-banner --verbose
 
-          curl --proto '=https' --tlsv1.2 -LsSf "https://github.com/axodotdev/cargo-dist/releases/download/v${dist_version}/cargo-dist-installer.sh" | sh
-        shell: bash
-      - name: Check generated release workflow
-        run: dist generate --mode ci --check
-
-  # Informational: Binary size analysis
-  bloat:
-    if: github.event_name == 'pull_request'
-    name: Binary Size (cargo-bloat)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.100.1"
-      - uses: mozilla-actions/sccache-action@v0.0.9
-      - uses: Swatinem/rust-cache@v2
-      - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@main
-      - name: Install cargo-bloat
-        run: cargo binstall --force --no-confirm cargo-bloat@0.12.1
-      - name: Build release binary
-        run: cargo build --release
-      - name: Analyze binary size
-        continue-on-error: true
-        run: cargo bloat --release --crates
-
-  # Informational: Cross-compilation smoke test
-  zigbuild:
-    if: github.event_name == 'pull_request'
-    name: Zig Cross-compile
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.100.1"
-      - uses: mozilla-actions/sccache-action@v0.0.9
-      - uses: Swatinem/rust-cache@v2
-      - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@main
-      - name: Install cargo-zigbuild
-        run: cargo binstall --force --no-confirm cargo-zigbuild@0.24.1
-      - name: Install Zig
-        uses: goto-bus-stop/setup-zig@v2
-        with:
-          version: 0.13.0
-      - name: Smoke test x86_64-unknown-linux-gnu
-        continue-on-error: true
-        run: cargo zigbuild --target x86_64-unknown-linux-gnu
-
-  # Summary job - all required checks must pass
-  ci-success:
-    if: always()
-    name: CI Success
-    needs: [fmt, clippy, test, windows, audit, deny, shear, gitleaks, docs, dist-release-workflow]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check all required jobs
-        run: |
-          if [[ "${{ needs.fmt.result }}" != "success" || \
-                "${{ needs.clippy.result }}" != "success" || \
-                "${{ needs.test.result }}" != "success" || \
-                "${{ needs.windows.result }}" != "success" || \
-                "${{ needs.audit.result }}" != "success" || \
-                "${{ needs.deny.result }}" != "success" || \
-                "${{ needs.shear.result }}" != "success" || \
-                "${{ needs.gitleaks.result }}" != "success" || \
-                "${{ needs.docs.result }}" != "success" || \
-                "${{ needs.dist-release-workflow.result }}" != "success" ]]; then
-            echo "One or more required jobs failed"
-            exit 1
-          fi
-          echo "All required CI checks passed!"
+    timeout-minutes: 10

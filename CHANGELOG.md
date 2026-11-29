@@ -81,10 +81,22 @@ fixes how pullhook behaves after rebase pulls, deleted packages, and closed pipe
 - `gix` 0.80 → 0.91 with default features off (`basic`, `max-performance`, `sha1`): 266 → 224 dependencies
   and no audit warnings.
 - `toml` 1.x, `jsonc-parser` 0.34, `clap` 4.6, and `cargo update` (fixes RUSTSEC-2026-0204 in crossbeam-epoch).
-- Rust 1.93.1 → 1.100.1.
-- CI runs the tests on macOS as well as Ubuntu, and adds a required Windows build and clippy job. Tool versions are
-  bumped.
-- The repo's lefthook config also runs `aube install` from `post-rewrite` after rebases.
+- Rust 1.93.1 → 1.100.1, pinned in `mise.toml` with every other tool. `rust-toolchain.toml` is gone.
+- Clippy denies `unwrap`, `expect`, `panic!`, `dbg!`, `todo!`, `unimplemented!`, and `print!` outside tests.
+- Git hooks moved from lefthook to hk (`hk.pkl`), following the same tooling setup as rotor:
+  - pre-commit fixes and checks staged files with rustfmt, clippy, cargo-deny, cargo-audit, cargo-shear, tombi,
+    biome, oxfmt, shfmt, shellcheck, jactionlint, pinact, rumdl, pkl-format, and file-hygiene checks.
+  - pre-push adds nextest and a betterleaks scan of the pushed commits.
+  - post-merge and post-rewrite (after a rebase) run `aube install`.
+  - Install the hooks with `mise run hooks`.
+- betterleaks replaces gitleaks (`.betterleaks.toml`). typos, `clippy.toml`, `.config/nextest.toml`,
+  `.gitattributes`, and a target-scoped `deny.toml` are new.
+- CI runs the local `mise run rust:*` tasks through a `setup-rust` action:
+  - lint, then tests on Linux and macOS, plus clippy on Windows
+  - docs, the cargo-dist workflow check, and a betterleaks history scan
+  - actions pinned to commit SHAs, with explicit permissions and timeouts
+- `scripts/pre-commit.sh` is gone. `hk fix --all && hk check --all` replaces it, and `scripts/pre-release.sh` runs
+  `hk check --all`, the tests, and the dist check.
 - `src/main.rs` (5.8k lines) is split into `src/commands/*` and `src/json_error.rs`.
 
 ## [1.1.1] - 2026-05-13

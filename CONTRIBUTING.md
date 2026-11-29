@@ -6,70 +6,51 @@ Thank you for your interest in contributing to **pullhook**! This guide will hel
 
 ### Prerequisites
 
-- [Rust](https://rustup.rs/) 1.100.1 (managed via `rust-toolchain.toml`)
-- [mise](https://mise.jdx.dev/) for tool version management
-- [Node.js](https://nodejs.org/) 25+ (for commit linting and JS tooling)
+- [mise](https://mise.jdx.dev/). It installs everything else from `mise.toml`: the pinned Rust toolchain, hk,
+  cargo-nextest, cargo-deny, cargo-audit, cargo-shear, betterleaks, and the linters.
 
 ### Setup
 
-1. Clone the repository:
-
-   ```bash
-   git clone https://github.com/howmanysmall/pullhook.git
-   cd pullhook
-   ```
-
-2. Install dependencies via mise:
-
-   ```bash
-   mise install
-   ```
-
-3. Install JS tooling:
-
-   ```bash
-   aube install
-   ```
+```bash
+git clone https://github.com/howmanysmall/pullhook.git
+cd pullhook
+mise install       # tools pinned in mise.toml / mise.lock
+aube install       # JS tooling (biome, oxfmt, commitlint)
+mise run hooks     # install the hk git hooks into this clone
+```
 
 ## Development Commands
 
-### Building
-
 ```bash
-cargo build              # Debug build
-cargo build --release    # Release build
-cargo install --path .   # Install locally
+mise run rust:build                  # debug build
+mise run rust:test                   # all tests (nextest)
+cargo nextest run -E 'test(name)'    # one test
+mise run rust:lint                   # rustfmt, clippy, cargo-deny, cargo-audit, cargo-shear
+mise run rust:check                  # lint, then test
+mise run rust:doc                    # API docs with warnings denied
+mise run rust:install                # install the binary from this checkout
 ```
 
-### Testing
+### Git Hooks (`hk.pkl`)
+
+[hk](https://hk.jdx.dev) runs the hooks:
+
+- **pre-commit:** fixes and checks the staged files (formatting, clippy, cargo-deny, cargo-audit, cargo-shear, shellcheck,
+  jactionlint, pinact, rumdl, and file hygiene).
+- **commit-msg:** commitlint.
+- **pre-push:** the same checks without fixing, plus the tests and a betterleaks scan of the pushed commits.
+- **post-merge, and post-rewrite after a rebase:** `aube install`.
 
 ```bash
-cargo nextest run                    # Run all tests
-cargo nextest run -E 'test(name)'    # Run specific test
-```
-
-### Linting & Quality Checks
-
-Run all checks before pushing:
-
-```bash
-bash ./scripts/pre-commit.sh
-```
-
-Or run individually:
-
-```bash
-cargo fmt --all --check              # Format check
-cargo clippy --all-targets -- -D warnings  # Lint
-cargo audit                          # Security audit
-cargo deny check                     # License/advisory check
-cargo shear                          # Unused dependency check
+hk check --all                 # every check against the whole repository
+hk fix --all                   # every fixer against the whole repository
+HK=0 git commit                # skip the hooks once
+HK_SKIP_STEPS=cargo-test git push
 ```
 
 ## Commit Convention
 
-This project uses **Conventional Commits** enforced by `commitlint`. All commit
-messages must follow this format:
+This project uses **Conventional Commits**, enforced by commitlint (`commitlint.config.ts`):
 
 ```text
 <type>(<scope>): <subject>
@@ -81,25 +62,25 @@ messages must follow this format:
 
 ### Allowed Types
 
-| Type       | Description                                                      |
-| ---------- | ---------------------------------------------------------------- |
-| `feat`     | A new feature                                                    |
-| `fix`      | A bug fix                                                        |
-| `refactor` | A code change that neither fixes a bug nor adds a feature        |
-| `docs`     | Documentation only changes                                       |
+| Type       | Description                                                          |
+| ---------- | -------------------------------------------------------------------- |
+| `feat`     | A new feature                                                        |
+| `fix`      | A bug fix                                                            |
+| `refactor` | A code change that neither fixes a bug nor adds a feature            |
+| `docs`     | Documentation only changes                                           |
 | `style`    | Changes that do not affect the meaning of the code (formatting, etc) |
-| `test`     | Adding missing tests or correcting existing tests                |
-| `chore`    | Maintenance tasks, CI config, tooling changes                    |
-| `perf`     | A code change that improves performance                          |
+| `test`     | Adding missing tests or correcting existing tests                    |
+| `chore`    | Maintenance tasks                                                    |
+| `perf`     | A code change that improves performance                              |
+| `ci`       | CI configuration                                                     |
+| `build`    | Build system, dependencies, and tooling                              |
 
 ### Rules
 
-- **Header**: 50–72 characters, imperative mood, no trailing period
-- **Subject**: Lowercase after the colon, no trailing period
-- **Scope**: Optional, but if provided must be 2–30 characters, lowercase
-- **Body**: Optional, but if provided must start with a blank line and wrap at 72 characters
-- **Footer**: Optional, but if provided must start with a blank line and wrap at 72 characters
-- **Breaking Changes**: Use `!` suffix after type/scope AND include a `BREAKING CHANGE:` footer
+- **Header:** at most 72 characters, with no trailing period.
+- **Type and scope:** lowercase. The scope is optional.
+- **Subject:** required, and lowercase after the colon.
+- **Breaking changes:** use a `!` after the type/scope and include a `BREAKING CHANGE:` footer.
 
 ### Examples
 
@@ -110,13 +91,6 @@ feat(cli): add --install flag for automatic package manager detection
 
 When --install is provided, detect the package manager and configure
 the project accordingly. This implies --once behavior.
-```
-
-```text
-fix(runner): handle shell-word parsing edge cases
-
-Shell-word parsing now correctly handles escaped quotes and nested
-strings. This prevents command execution failures in edge cases.
 ```
 
 ```text
@@ -133,14 +107,8 @@ behavior should update their workflows.
 # Missing type
 add new feature
 
-# Wrong type (build, ci, revert not allowed)
-ci: update workflow config
-
 # Trailing period
 feat: add new feature.
-
-# Scope too short
-feat(a): something
 
 # Uppercase subject
 feat: Add new feature
@@ -148,50 +116,29 @@ feat: Add new feature
 
 ## Pull Requests
 
-1. Create a feature branch from `main`
-2. Make your changes following the commit convention above
-3. Run all quality checks: `bash ./scripts/pre-commit.sh`
-4. Push your branch and open a pull request
-5. Ensure all CI checks pass
-
-### CI Requirements
-
-All PRs must pass these required checks:
-
-- `fmt` — Code formatting
-- `clippy` — Rust lints
-- `nextest` — Tests
-- `audit` — Security audit
-- `deny` — License/advisory policy
-- `shear` — Unused dependencies
-- `gitleaks` — Secret detection
-- `docs` — Documentation build
+1. Create a feature branch from `main`.
+2. Make your changes following the commit convention above.
+3. Run `mise run rust:check` and `hk check --all`.
+4. Push your branch and open a pull request. CI (`.github/workflows/ci.yaml`) runs:
+   - `rust-lint`: `mise run rust:lint`
+   - `rust-test`: clippy and nextest on Linux and macOS, and clippy on Windows
+   - `rust-doc`
+   - `dist`: checks the generated release workflow
+   - `secrets`: a betterleaks scan of the full history
 
 ## Code Standards
 
-- **Error Handling**: Use typed errors via `thiserror` in `error.rs`. Reserve `anyhow::Result` for top-level only.
+- **Error Handling**: Use typed errors via `thiserror` in `error.rs`. Reserve `anyhow::Result` for the command layer.
 - **Safety**: `unsafe` code is forbidden.
 - **Formatting**: Follow `rustfmt.toml` rules (hard tabs, 120 width, 2024 edition rules).
-- **Linting**: All `clippy::all`, `clippy::pedantic`, and `clippy::nursery` warnings must be addressed.
+- **Linting**: `clippy::all`, `clippy::pedantic`, and `clippy::nursery` warnings must be addressed.
+  - `unwrap`, `expect`, `panic!`, `dbg!`, `todo!`, and `print!` are denied outside tests (`Cargo.toml`, `clippy.toml`).
+  - Write output with the `outln!`/`errln!` macros.
 
 ## Releases
 
-Releases are managed by `cargo-release` and `cargo-dist`. Only maintainers can publish releases.
-
-```bash
-# Install cargo-release
-cargo install cargo-release
-
-# Cut a release (after updating CHANGELOG.md)
-cargo release 0.2.0
-```
-
-Artifacts are published to:
-
-- GitHub Releases
-- Homebrew (`howmanysmall/pullhook`)
-- npm (`@pobammer/pullhook`)
-- Shell/PowerShell installers
+Releases are managed by `cargo-release` and `cargo-dist`; see [RELEASE.md](./RELEASE.md). Artifacts are published to
+GitHub Releases, Homebrew (`howmanysmall/pullhook`), and the shell/PowerShell installers.
 
 ## Questions?
 
