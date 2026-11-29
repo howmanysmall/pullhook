@@ -53,7 +53,7 @@ catalogs:
     "@commitlint/config-conventional": 21.3.0
     "@commitlint/types": 21.3.0
   lint:
-    "@biomejs/biome": 2.6.6
+    "@biomejs/biome": 2.6.9
     "@isentinel/eslint-config": 8.0.0
     "@pobammer-ts/small-rules": 3.13.2
     eslint: 10.16.0
