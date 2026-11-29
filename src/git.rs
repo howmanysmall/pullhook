@@ -1,6 +1,7 @@
 //! Git operations used by pullhook.
 
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use gix::bstr::{BStr, ByteSlice as _};
 use tracing::debug;
@@ -25,6 +26,15 @@ pub struct Changes {
 	pub head_id: String,
 	/// Changed paths relative to the repository root, in diff order. Renames report the new path.
 	pub files: Vec<PathBuf>,
+}
+
+/// The newest HEAD reflog entry: the operation that last moved HEAD, and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReflogEntry {
+	/// What moved HEAD: `pull: Fast-forward`, `rebase (finish): …`, `commit (amend): …`.
+	pub message: String,
+	/// When, in seconds since the Unix epoch.
+	pub seconds: i64,
 }
 
 #[derive(Debug)]
@@ -99,17 +109,21 @@ impl GitRepo {
 		})
 	}
 
-	/// Whether a `git merge --squash` is waiting to be committed (git's `SQUASH_MSG` exists).
+	/// When git last wrote `SQUASH_MSG`, in seconds since the Unix epoch. `git merge --squash` writes it, and the next
+	/// commit or `git reset` removes it, so an abandoned squash merge can leave a stale one behind.
 	#[must_use]
-	pub fn squash_merge_in_progress(&self) -> bool {
-		self.repo.path().join("SQUASH_MSG").is_file()
+	pub fn squash_message_written_at(&self) -> Option<i64> {
+		let modified = std::fs::metadata(self.repo.path().join("SQUASH_MSG"))
+			.ok()?
+			.modified()
+			.ok()?;
+		i64::try_from(modified.duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()
 	}
 
-	/// Message of the newest HEAD reflog entry, which names the operation that last moved HEAD
-	/// (`pull: Fast-forward`, `rebase (finish): …`, `commit (amend): …`). `None` without a readable reflog.
+	/// The newest HEAD reflog entry, or `None` without a readable reflog.
 	#[must_use]
-	pub fn newest_head_reflog_message(&self) -> Option<String> {
-		newest_head_reflog_message(&self.repo.to_thread_local())
+	pub fn newest_head_reflog_entry(&self) -> Option<ReflogEntry> {
+		newest_head_reflog_entry(&self.repo.to_thread_local())
 	}
 }
 
@@ -141,15 +155,19 @@ fn resolve_base<'repo>(
 		if debug_enabled {
 			debug!(%base, "using explicit base revision");
 		}
+		// An annotated tag names a tag object; report the commit it points at.
+		let commit_id = repo
+			.rev_parse_single(format!("{base}^{{commit}}").as_str())
+			.map_or(id, gix::Id::detach);
 		return Ok(ResolvedBase {
 			name: base.to_owned(),
-			id,
+			id: commit_id,
 			tree,
 		});
 	}
 
 	let head_id = repo.head_id().ok().map(gix::Id::detach);
-	let just_rebased = newest_head_reflog_message(repo).is_some_and(|message| is_rebase_finish(&message));
+	let just_rebased = newest_head_reflog_entry(repo).is_some_and(|entry| is_rebase_finish(&entry.message));
 	for candidate in IMPLICIT_BASE_CANDIDATES {
 		let (id, tree) = match try_resolve_tree(repo, candidate) {
 			Ok(Some(resolved)) => resolved,
@@ -182,12 +200,15 @@ fn resolve_base<'repo>(
 	Err(PullhookError::DiffBaseUnavailable)
 }
 
-fn newest_head_reflog_message(repo: &gix::Repository) -> Option<String> {
+fn newest_head_reflog_entry(repo: &gix::Repository) -> Option<ReflogEntry> {
 	let head = repo.find_reference("HEAD").ok()?;
 	let mut log = head.log_iter();
 	let mut newest_first = log.rev().ok()??;
 	let line = newest_first.next()?.ok()?;
-	Some(line.message.to_str_lossy().into_owned())
+	Some(ReflogEntry {
+		message: line.message.to_str_lossy().into_owned(),
+		seconds: line.signature.time.seconds,
+	})
 }
 
 /// Resolve `revision` to the object it names and the tree it peels to.

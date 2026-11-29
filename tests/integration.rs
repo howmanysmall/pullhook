@@ -5314,6 +5314,31 @@ fn hook_post_merge_skips_a_squash_merge_right_after_a_pull() {
 }
 
 #[test]
+fn hook_post_merge_runs_after_an_abandoned_squash_merge() {
+	let scenario = setup_pull_scenario();
+	run_git(&scenario.clone, &["fetch", "--quiet"]);
+	run_git(&scenario.clone, &["merge", "--quiet", "--squash", "origin/main"]);
+	// Abandoning the squash keeps git's SQUASH_MSG; age it so it predates the pull below.
+	run_git(&scenario.clone, &["restore", "--staged", "--worktree", "."]);
+	let squash_message = scenario.clone.join(".git/SQUASH_MSG");
+	assert!(
+		squash_message.is_file(),
+		"git keeps SQUASH_MSG after an abandoned squash"
+	);
+	fs::File::options()
+		.write(true)
+		.open(&squash_message)
+		.and_then(|file| file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)))
+		.expect("backdate SQUASH_MSG");
+	run_git(&scenario.clone, &["pull", "--quiet", "--no-rebase"]);
+
+	let value = hook_dry_run(&scenario.clone, &["--hook", "post-merge"]);
+
+	assert_eq!(value["hook"]["skipped"], false, "{value}");
+	assert_eq!(value["matchedFiles"], serde_json::json!(["package.json"]));
+}
+
+#[test]
 fn hook_skip_prints_one_line_and_runs_nothing() {
 	let temp = setup_repo_with_change(&[("package.json", "{}\n")], &[("package.json", Some("{\"v\":2}\n"))]);
 	run_git(temp.path(), &["commit", "--quiet", "--amend", "-m", "amended"]);
