@@ -3,16 +3,38 @@ min_version = "2024.11.0"
 [tools]
 aube = "latest"
 biome = "latest"
+cargo-deny = "latest"
+"cargo:cargo-audit" = "latest"
+"cargo:cargo-nextest" = "latest"
+"cargo:cargo-shear" = "latest"
 gitleaks = "latest"
-lefthook = "latest"
+hk = { version = "2.14.0", workflow = "release.yml" }
+jactionlint = "latest"
 node = "26"
+pkl = "latest"
 rumdl = "latest"
+rust = { version = "1.100.1", components = ["rustfmt", "clippy"] }
+shellcheck = "latest"
+shfmt = "latest"
 tombi = "latest"
-rust = "1.100.1"
 
 [env]
 PROJECT_NAME = "{{ config_root | basename }}"
-_.path = ["./node_modules/.bin"]
+_.path = ["{{config_root}}/node_modules/.bin"]
+# Installed hooks run `mise x -- hk`, so they get these tools and node_modules/.bin even in shells without mise.
+HK_MISE = 1
+
+[tasks.hooks]
+description = "Install hk git hooks into this clone (safe to re-run)."
+run = "hk install"
+
+[tasks.check]
+description = "Run every hk check against the whole repository."
+run = "hk check --all"
+
+[tasks.fix]
+description = "Run every hk fixer against the whole repository."
+run = "hk fix --all"
 
 [tasks]
 audit = "cargo audit"
