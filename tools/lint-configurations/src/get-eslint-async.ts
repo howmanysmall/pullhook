@@ -92,6 +92,12 @@ export async function getEslintAsync(tsconfigPath: string): Promise<LintConfigur
 			},
 		},
 		{
+			// cargo-dist calls custom jobs as `./.github/workflows/<name>.yml`.
+			name: "pullhook/cargo-dist-workflows",
+			files: [".github/workflows/release-notes.yml"],
+			rules: { "yaml/file-extension": "off" },
+		},
+		{
 			name: "pullhook/dependencies",
 			files: [GLOB_PACKAGE_JSON],
 			rules: {

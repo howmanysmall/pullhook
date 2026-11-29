@@ -33,3 +33,7 @@ tap = "howmanysmall/pullhook"
 npm-scope = "@pobammer/pullhook"
 # Publish jobs to run in CI
 publish-jobs = ["homebrew"]
+# Replace the CHANGELOG.md release body with communique's notes (.github/workflows/release-notes.yml)
+post-announce-jobs = ["./release-notes"]
+# communique edits the release, so its job needs write access to it
+github-custom-job-permissions = { release-notes = { contents = "write" } }

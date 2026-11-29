@@ -1,0 +1,49 @@
+name: Release notes
+
+# Called by release.yml (cargo-dist's `post-announce-jobs`) after the GitHub Release exists. dist
+# fills the release body from the CHANGELOG.md section for the tag; communique replaces it with
+# editorialized notes, and when communique fails that body stays.
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  release-notes:
+    # communique edits the GitHub Release.
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # communique needs the previous tag and every commit since it.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Mise toolchain
+        uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
+        with:
+          experimental: true
+          install_args: communique
+
+      - env:
+          COMMUNIQUE_OPENROUTER_API_KEY: ${{ secrets.COMMUNIQUE_OPENROUTER_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.COMMUNIQUE_OPENROUTER_API_KEY }}
+          RELEASE_BASELINE: ${{ vars.RELEASE_BASELINE }}
+        name: Generate release notes
+        run: |
+          # RELEASE_BASELINE (repository variable) names the previous tag when
+          # communique's auto-detection is wrong. Empty means auto-detect.
+          echo "Release baseline: ${RELEASE_BASELINE:-auto}"
+          if ! communique generate "$GITHUB_REF_NAME" ${RELEASE_BASELINE:+"$RELEASE_BASELINE"} --github-release; then
+            echo "::warning title=communique failed::Keeping the CHANGELOG.md release notes."
+          fi
+
+    timeout-minutes: 30

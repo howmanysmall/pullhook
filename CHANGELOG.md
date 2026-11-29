@@ -6,8 +6,8 @@ Following [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and [Semantic
 
 ## [Unreleased]
 
-Breaking release (2.0.0): `cargo release major`. It removes CLI surface that only described the CLI itself, and it
-fixes how pullhook behaves after rebase pulls, deleted packages, and closed pipes.
+pullhook 2.0 removes CLI surface that only described the CLI itself, and fixes how pullhook behaves after rebase
+pulls, deleted packages, and closed pipes.
 
 ### Removed (breaking)
 
@@ -111,6 +111,9 @@ fixes how pullhook behaves after rebase pulls, deleted packages, and closed pipe
   - lint, then tests on Linux and macOS, plus clippy on Windows
   - docs, the cargo-dist workflow check, and a betterleaks history scan
   - actions pinned to commit SHAs, with explicit permissions and timeouts
+- Releases get their notes from communique (`communique.toml`, run by a cargo-dist post-announce job), falling back
+  to the `CHANGELOG.md` section, which `cargo release` now dates automatically. `RELEASE.md` no longer claims an npm
+  registry package, checksums, or a self-updater, none of which the release produces.
 - `scripts/pre-commit.sh` is gone. `hk fix --all && hk check --all` replaces it, and `scripts/pre-release.sh` runs
   `hk check --all`, the tests, and the dist check.
 - `src/main.rs` (5.8k lines) is split into `src/commands/*` and `src/json_error.rs`.
