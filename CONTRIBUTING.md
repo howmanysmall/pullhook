@@ -6,7 +6,7 @@ Thank you for your interest in contributing to **pullhook**! This guide will hel
 
 ### Prerequisites
 
-- [Rust](https://rustup.rs/) 1.93.1 (managed via `rust-toolchain.toml`)
+- [Rust](https://rustup.rs/) 1.100.1 (managed via `rust-toolchain.toml`)
 - [mise](https://mise.jdx.dev/) for tool version management
 - [Node.js](https://nodejs.org/) 25+ (for commit linting and JS tooling)
 

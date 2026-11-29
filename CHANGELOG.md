@@ -6,6 +6,102 @@ Following [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and [Semantic
 
 ## [Unreleased]
 
+Breaking release (2.0.0): `cargo release major`. It removes CLI surface that only described the CLI itself, and it
+fixes how pullhook behaves after rebase pulls, deleted packages, and closed pipes.
+
+### Removed (breaking)
+
+- The catalog subcommands `shells`, `formats`, `managers`, `categories`, `examples`, `commands`, and `codes`.
+  `--help`, the README, and `--json` output cover the same ground. The README documents the JSON `code` values.
+
+- Every `--*-only` output flag, plus `rules --markdown`. Use `--json` with `jq` instead:
+
+  | Removed | Replacement |
+  | --- | --- |
+  | `run/explain --summary-only` | `--json \| jq .summary` |
+  | `run/explain --commands-only` | `--dry-run --json \| jq -r '.entries[] \| .. \| .command? // empty'` |
+  | `run/explain --changed-files-only` | `--json \| jq -r '.changedFiles[]'` |
+  | `run/explain --matched-files-only` | `--json \| jq -r '.matchedFiles[]'` |
+  | `run/explain --matched-rules-only` | `--json \| jq -r '.entries[] \| .. \| select(.status? == "match") \| .name'` |
+  | `rules --names-only/--count-only` | `rules --json \| jq -r '.selectors[]'` / `jq '.selectors \| length'` |
+  | `rules --commands-only/--patterns-only/--exclude-patterns-only/--fail-text-only` | `rules --json \| jq '.commands'` (or `.patterns`, `.excludePatterns`, `.failText`) |
+  | `config --path-only/--format-only/--exists-only/--source-only` | `config --json \| jq -r .path` (or `.format`, `.exists`, `.source`) |
+  | `validate --path-only` | `validate --json \| jq -r .path` |
+  | `doctor --checks-only/--codes-only` | `doctor --json \| jq '.checks'` |
+  | `init --dry-run --path-only/--format-only/--action-only` | `init --dry-run --json \| jq -r .path` (or `.format`, `.action`) |
+
+### Changed (behavior)
+
+- Each task directory runs once, even when several of its files matched. Previously `package.json` and
+  `package-lock.json` both changing started two `npm install`s in parallel in the same directory. `--unique-cwd` is
+  still accepted but hidden, since it no longer does anything.
+- Matched directories that the pull deleted are reported as skipped (`skippedDirs` in JSON) instead of failing to
+  spawn and exiting 1.
+- When only one command runs at a time, its output streams live (for example `npm install` from `--install`).
+  Parallel tasks are still captured and printed in order.
+- Commands no longer read pullhook's stdin.
+- Patterns follow picomatch on two more points: a leading `!` negates the whole pattern, and a leading `./` is
+  ignored. Previously both silently matched nothing.
+- `--install` and config `install` rules only detect a package manager when an install-related file changed, so a
+  stale extra lock file no longer fails unrelated pulls. A `package.json` `packageManager` field now picks the
+  manager, which also resolves lock-file ambiguity.
+- `--debug` logs go to stderr instead of stdout.
+- Error messages no longer repeat their cause, in either stderr or JSON `details`.
+- Bare repositories report the JSON code `bare_repository` instead of `message`.
+- Explicit changed files (`--changed-file`, `--changed-files-file`, `--changed-files-stdin`) are normalized:
+  `./`, `\` separators, and absolute paths inside the repo all work. An empty list counts as explicit instead of
+  falling back to the git diff.
+- `schema --check` compares JSON values, so a formatter rewriting `schema.json` no longer makes it "out of date".
+
+### Fixed
+
+- After `git pull --rebase` (`pull.rebase=true`), pullhook diffed against `HEAD@{1}`, which equals the new HEAD, so
+  it saw no changes or only the last local commit. Right after a rebase, bases equal to HEAD are now skipped and
+  `ORIG_HEAD` (the pre-rebase tip) is used. Same-commit moves such as `checkout -b` still report no changes. The
+  README documents the `post-rewrite` hook that rebase pulls need.
+- An implicit diff base whose objects are missing (shallow clones) falls through to the next candidate instead of
+  aborting.
+- Piping output into a reader that exits early (`pullhook … | head -1`) no longer panics.
+- Commands that fail to start now say why (`spawn error: program not found`) without `--debug`.
+- On Windows, `npm`/`pnpm`/`yarn` `.cmd` shims are found, and `--shell` passes the command to `cmd.exe` verbatim.
+- A pattern with many extglob groups could take minutes to expand. Expansion is now capped at 256 globs.
+- `init --format toml` wrote a file that `validate` rejected (unquoted `$schema` key).
+- `run --json`/`explain --json` printed nothing when install detection failed. `--rule` also no longer fails on an
+  unselected install rule's detection.
+- JSON `failText` was filled in for rules and groups that passed.
+- A parallel group's `jobs` is capped at its rule count; `jobs: 100000` used to ask rayon for 100000 threads.
+- The checked-in `schema.json` was stale and flagged valid `install: false` rules as errors in editors.
+- `doctor --json` help text no longer mentions fields doctor does not emit.
+
+### Dependencies and tooling
+
+- `serde_yaml` (deprecated, built on the unmaintained `unsafe-libyaml`) is replaced by `serde-saphyr`. YAML errors
+  now point at the offending line.
+- `gix` 0.80 → 0.91 with default features off (`basic`, `max-performance`, `sha1`): 266 → 224 dependencies
+  and no audit warnings.
+- `toml` 1.x, `jsonc-parser` 0.34, `clap` 4.6, and `cargo update` (fixes RUSTSEC-2026-0204 in crossbeam-epoch).
+- Rust 1.93.1 → 1.100.1.
+- CI runs the tests on macOS as well as Ubuntu, and adds a required Windows build and clippy job. Tool versions are
+  bumped.
+- The repo's lefthook config also runs `aube install` from `post-rewrite` after rebases.
+- `src/main.rs` (5.8k lines) is split into `src/commands/*` and `src/json_error.rs`.
+
+## [1.1.1] - 2026-05-13
+
+### Changed
+
+- Point the config `$schema` URL at the raw GitHub file.
+- Development tooling updates (skills workspace, formatter configuration).
+
+## [1.1.0] - 2026-05-09
+
+### Added
+
+- Config mode: `run`, `explain`, `validate`, `doctor`, `config`, `rules`, `schema`, and `init` with JSON, JSONC,
+  YAML, and TOML configs, parallel groups, `failText`, and `--rule` selectors.
+- `--json` output with stable `code` values for every command, including legacy mode.
+- Catalog subcommands and `--*-only` output flags (removed in 2.0).
+
 ## [1.0.0] - 2026-03-10
 
 Initial release of pullhook.
@@ -70,5 +166,7 @@ Initial release of pullhook.
 - Dependency license and policy enforcement via `cargo deny`
 - Unsafe code forbidden via Rust lint configuration
 
-[Unreleased]: https://github.com/howmanysmall/pullhook/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/howmanysmall/pullhook/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/howmanysmall/pullhook/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/howmanysmall/pullhook/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/howmanysmall/pullhook/releases/tag/v1.0.0
