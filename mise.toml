@@ -147,7 +147,7 @@ esac
 '''
 
 [tasks.release-notes]
-description = "Generate and publish GitHub release notes for a tag using communique."
+description = "Regenerate a GitHub release's notes with communique, keeping its install instructions and downloads."
 usage = """
 arg <tag> {
 	help "Git tag to generate release notes for (e.g. v2.0.0)"
@@ -157,9 +157,12 @@ flag "--max-tokens <max_tokens>" default="131072" {
 }
 complete "tag" run="git tag --sort=-creatordate 2>/dev/null"
 """
+shell = "sh -o errexit -c"
 run = """
+scripts/mark-release-notes.sh "${usage_tag?}"
 GITHUB_TOKEN="$(gh auth token)" OPENAI_API_KEY="${OPENAI_API_KEY:-$OPENROUTER_API_KEY}" \
-	communique generate --config communique.toml --github-release "${usage_tag?}" --max-tokens "${usage_max_tokens:-131072}"
+	communique generate --config communique.toml --github-release --preserve-sections "${usage_tag?}" \
+	--max-tokens "${usage_max_tokens:-131072}"
 """
 
 [tasks.release-status]

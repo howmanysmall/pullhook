@@ -1,8 +1,8 @@
 name: Release notes
 
 # Called by release.yml (cargo-dist's `post-announce-jobs`) after the GitHub Release exists. dist
-# fills the release body from the CHANGELOG.md section for the tag; communique replaces it with
-# editorialized notes, and when communique fails that body stays.
+# writes the CHANGELOG.md section for the tag, then install instructions and a download table.
+# communique replaces only the notes part; when it fails, the CHANGELOG.md notes stay.
 on:
   workflow_call:
     inputs:
@@ -34,6 +34,7 @@ jobs:
 
       - env:
           COMMUNIQUE_OPENROUTER_API_KEY: ${{ secrets.COMMUNIQUE_OPENROUTER_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.COMMUNIQUE_OPENROUTER_API_KEY }}
           RELEASE_BASELINE: ${{ vars.RELEASE_BASELINE }}
@@ -42,7 +43,12 @@ jobs:
           # RELEASE_BASELINE (repository variable) names the previous tag when
           # communique's auto-detection is wrong. Empty means auto-detect.
           echo "Release baseline: ${RELEASE_BASELINE:-auto}"
-          if ! communique generate "$GITHUB_REF_NAME" ${RELEASE_BASELINE:+"$RELEASE_BASELINE"} --github-release; then
+          # Without markers, --preserve-sections would append below the download table.
+          if ! scripts/mark-release-notes.sh "$GITHUB_REF_NAME"; then
+            echo "::warning title=release notes not marked::Keeping the CHANGELOG.md release notes."
+            exit 0
+          fi
+          if ! communique generate "$GITHUB_REF_NAME" ${RELEASE_BASELINE:+"$RELEASE_BASELINE"} --github-release --preserve-sections; then
             echo "::warning title=communique failed::Keeping the CHANGELOG.md release notes."
           fi
 
