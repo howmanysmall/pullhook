@@ -8,7 +8,7 @@ cargo-dist-version = "0.31.0"
 # CI backends to support
 ci = "github"
 # The installers to generate for each app
-installers = ["shell", "powershell", "npm", "homebrew"]
+installers = ["shell", "powershell", "npm"]
 # Target platforms to build apps for (Rust target-triple syntax)
 targets = [
 	"aarch64-apple-darwin",
@@ -27,13 +27,9 @@ source-tarball = false
 checksum = "false"
 # Which actions to run on pull requests
 pr-run-mode = "skip"
-# A GitHub repo to push Homebrew formulas to
-tap = "howmanysmall/pullhook"
 # A namespace to use when publishing this package to the npm registry
 npm-scope = "@pobammer/pullhook"
-# Publish jobs to run in CI
-publish-jobs = ["homebrew"]
-# Replace the CHANGELOG.md release body with communique's notes (.github/workflows/release-notes.yml)
+# Replace the CHANGELOG.md notes in the release body with communique's (.github/workflows/release-notes.yml)
 post-announce-jobs = ["./release-notes"]
 # communique edits the release, so its job needs write access to it
 github-custom-job-permissions = { release-notes = { contents = "write" } }

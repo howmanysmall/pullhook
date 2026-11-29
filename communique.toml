@@ -39,7 +39,7 @@ subcommand added, removed, or renamed; a changed default; which commands run, wh
 often; how the diff base and changed files are chosen; pattern matching; `--install` package
 manager detection; the config file format, its keys, or its JSON Schema; text output, JSON
 fields, `code` values, or exit codes; the environment commands receive; supported platforms,
-installers, and the Homebrew formula.
+and installers.
 
 Everything else is excluded with no "internal changes" section: dependency bumps, `Cargo.lock`,
 refactors that move code between modules, tests, CI, `mise.toml`, `hk.pkl`, lint and formatter
@@ -120,9 +120,8 @@ context = """
 pullhook is a Rust CLI, `howmanysmall/pullhook`, that runs commands when files change after
 `git pull`. It replaces the npm package `git-pull-run` (the top-level flags: `--pattern`,
 `--command`, `--script`, `--install`, `--once`, `--base`) and adds a config mode (`pullhook run`
-with `pullhook.json`, `.jsonc`, `.yaml`, or `.toml`). It ships through GitHub Releases, Homebrew
-(`howmanysmall/pullhook`), and shell and PowerShell installers, for macOS, Linux, and Windows on
-arm64 and x64.
+with `pullhook.json`, `.jsonc`, `.yaml`, or `.toml`). It ships through GitHub Releases and shell and PowerShell
+installers, for macOS, Linux, and Windows on arm64 and x64.
 
 Repository layout worth reading when researching a change:
 - `CHANGELOG.md` holds the maintainer's notes for each version.

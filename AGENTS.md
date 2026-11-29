@@ -245,5 +245,5 @@ notes under `## [Unreleased]` in `CHANGELOG.md` (the release commit dates them),
 communique's notes (`communique.toml`), keeping dist's install and download sections: `scripts/mark-release-notes.sh`
 adds the markers `--preserve-sections` needs. `mise run release-notes <tag>` regenerates them locally.
 
-Artifacts go to GitHub Releases, Homebrew (`howmanysmall/pullhook`), and shell/PowerShell installers, for `aarch64`
+Artifacts go to GitHub Releases and shell/PowerShell installers, for `aarch64`
 and `x86_64` on macOS, Linux and Windows.

@@ -11,6 +11,9 @@ pulls, deleted packages, and closed pipes.
 
 ### Removed (breaking)
 
+- The Homebrew formula is no longer published; its release job had failed since 1.1.0. Install with the shell or
+  PowerShell installer, or `cargo install`.
+
 - The catalog subcommands `shells`, `formats`, `managers`, `categories`, `examples`, `commands`, and `codes`.
   `--help`, the README, and `--json` output cover the same ground. The README documents the JSON `code` values.
 

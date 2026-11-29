@@ -27,9 +27,6 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/howmanysmall/pullhook/r
 # Windows (PowerShell)
 irm https://github.com/howmanysmall/pullhook/releases/latest/download/pullhook-installer.ps1 | iex
 
-# Homebrew
-brew install howmanysmall/pullhook/pullhook
-
 # From a checkout
 cargo install --path .
 ```
