@@ -2,8 +2,28 @@
 
 set -euo pipefail
 
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
 error() {
     printf '%s\n' "$*" >&2
+}
+
+resolve_mcp_binary() {
+    local local_binary="${script_dir}/../node_modules/.bin/chrome-devtools-mcp"
+
+    if [[ -x "${local_binary}" ]]; then
+        printf '%s\n' "${local_binary}"
+        return 0
+    fi
+
+    if command -v chrome-devtools-mcp > /dev/null 2>&1; then
+        command -v chrome-devtools-mcp
+        return 0
+    fi
+
+    error "chrome-devtools-mcp not found."
+    error "Run 'pnpm install' here, or put chrome-devtools-mcp on PATH."
+    return 1
 }
 
 first_executable_in_path() {
