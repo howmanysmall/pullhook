@@ -81,7 +81,7 @@ rules:
     install: true
 ";
 
-const STARTER_CONFIG_TOML: &str = r#"$schema = "https://raw.githubusercontent.com/howmanysmall/pullhook/main/schema.json"
+const STARTER_CONFIG_TOML: &str = r#""$schema" = "https://raw.githubusercontent.com/howmanysmall/pullhook/main/schema.json"
 onFailure = "stop"
 
 [[rules]]
@@ -624,7 +624,7 @@ fn parse_raw(path: &Path, text: &str, format: ConfigFormat) -> Result<RawConfig,
 					.map_err(|error| config_parse_error(path, error))?;
 			serde_json::from_value(value).map_err(|error| config_parse_error(path, error))
 		}
-		ConfigFormat::Yaml => serde_yaml::from_str(text).map_err(|error| config_parse_error(path, error)),
+		ConfigFormat::Yaml => serde_saphyr::from_str(text).map_err(|error| config_parse_error(path, error)),
 		ConfigFormat::Toml => toml::from_str(text).map_err(|error| config_parse_error(path, error)),
 	}
 }
@@ -632,7 +632,7 @@ fn parse_raw(path: &Path, text: &str, format: ConfigFormat) -> Result<RawConfig,
 fn config_parse_error(path: &Path, error: impl std::fmt::Display) -> PullhookError {
 	PullhookError::ConfigParse {
 		path: path.display().to_string(),
-		reason: error.to_string(),
+		reason: error.to_string().trim_start_matches("error: ").to_owned(),
 	}
 }
 
@@ -756,7 +756,8 @@ fn normalize_rule(raw: RawEntry, label: &str, errors: &mut Vec<String>) -> Optio
 	} else {
 		normalize_patterns(raw.changed, label, "`changed`", errors)
 	};
-	let exclude = normalize_optional_patterns(raw.exclude, label, "`exclude`", errors);
+	let mut exclude = normalize_optional_patterns(raw.exclude, label, "`exclude`", errors);
+	let changed = split_negated_changed(changed, &mut exclude, label, errors);
 	if run.as_ref().is_some_and(String::is_empty) {
 		errors.push(format!("{label}: `run` cannot be empty"));
 	} else if let Some(command) = &run
@@ -786,6 +787,58 @@ fn normalize_rule(raw: RawEntry, label: &str, errors: &mut Vec<String>) -> Optio
 		run_if_base_missing: raw.run_if_base_missing,
 		fail_text,
 	})
+}
+
+/// Read `!` entries in a `changed` list as exclusions, like lint-staged and micromatch do for pattern lists.
+///
+/// On its own a leading `!` negates a pattern ("every file except"), so OR-ing it with the other `changed` entries
+/// would make `["src/**", "!src/generated/**"]` match almost every pull. A list of only `!` entries matches every
+/// file except those.
+fn split_negated_changed(
+	changed: Vec<Pattern>,
+	exclude: &mut Vec<Pattern>,
+	label: &str,
+	errors: &mut Vec<String>,
+) -> Vec<Pattern> {
+	let mut included = Vec::with_capacity(changed.len());
+	let mut negated = Vec::new();
+	for pattern in changed {
+		match negated_body(pattern.as_str()) {
+			Some(body) => negated.push(body.to_owned()),
+			None => included.push(pattern),
+		}
+	}
+	if negated.is_empty() {
+		return included;
+	}
+
+	for body in negated {
+		match Pattern::new(body.clone()) {
+			Ok(pattern) => exclude.push(pattern),
+			Err(error) => errors.push(format!("{label}: invalid `changed` pattern `!{body}`: {error}")),
+		}
+	}
+	if included.is_empty() {
+		match Pattern::new("**") {
+			Ok(everything) => included.push(everything),
+			Err(error) => errors.push(format!("{label}: {error}")),
+		}
+	}
+	included
+}
+
+/// The pattern behind a leading `!` negation (not an `!(…)` extglob), if the pattern is negated.
+fn negated_body(pattern: &str) -> Option<&str> {
+	let mut negated = false;
+	let mut rest = pattern;
+	while let Some(stripped) = rest.strip_prefix('!') {
+		if stripped.starts_with('(') {
+			break;
+		}
+		negated = !negated;
+		rest = stripped;
+	}
+	negated.then_some(rest)
 }
 
 fn normalize_name(name: Option<String>, label: &str, errors: &mut Vec<String>) -> Option<String> {
@@ -822,9 +875,7 @@ fn normalize_optional_patterns(
 	field: &str,
 	errors: &mut Vec<String>,
 ) -> Vec<Pattern> {
-	patterns
-		.map(|patterns| normalize_pattern_values(patterns.into_vec(), label, field, errors))
-		.unwrap_or_default()
+	patterns.map_or_default(|patterns| normalize_pattern_values(patterns.into_vec(), label, field, errors))
 }
 
 fn normalize_pattern_values(values: Vec<String>, label: &str, field: &str, errors: &mut Vec<String>) -> Vec<Pattern> {
@@ -1234,6 +1285,230 @@ mod tests {
 		let _ = normalize_fail_text(Some("oops } then {rule}".to_owned()), "rule", &mut errors);
 
 		assert!(errors.iter().any(|error| error.contains("unmatched `}`")));
+	}
+
+	const EQUIVALENT_JSON: &str = r#"{
+  "$schema": "https://example.invalid/schema.json",
+  "onFailure": "continue",
+  "rules": [
+    { "name": "deps", "install": true },
+    {
+      "name": "lint",
+      "changed": "src/**/*.ts",
+      "exclude": ["src/generated/**", "src/vendor/**"],
+      "run": "npm run lint -- --max-warnings 0",
+      "runIfBaseMissing": true,
+      "failText": "{red.bold {rule} failed}: {command} ({exitCode})"
+    },
+    {
+      "name": "checks",
+      "jobs": 2,
+      "failText": "checks failed",
+      "parallel": [
+        { "name": "types", "changed": ["src/**/*.ts", "tsconfig.json"], "run": "tsc --noEmit" },
+        { "name": "unit", "changed": "test/**", "exclude": "test/fixtures/**", "run": "npm test" }
+      ]
+    }
+  ]
+}
+"#;
+
+	const EQUIVALENT_JSONC: &str = r#"{
+  // comments and trailing commas are the point of jsonc
+  "$schema": "https://example.invalid/schema.json",
+  "onFailure": "continue",
+  "rules": [
+    { "name": "deps", "install": true },
+    {
+      "name": "lint",
+      "changed": "src/**/*.ts",
+      "exclude": ["src/generated/**", "src/vendor/**",],
+      "run": "npm run lint -- --max-warnings 0",
+      "runIfBaseMissing": true,
+      "failText": "{red.bold {rule} failed}: {command} ({exitCode})",
+    },
+    {
+      "name": "checks",
+      "jobs": 2,
+      "failText": "checks failed",
+      "parallel": [
+        { "name": "types", "changed": ["src/**/*.ts", "tsconfig.json"], "run": "tsc --noEmit" },
+        { "name": "unit", "changed": "test/**", "exclude": "test/fixtures/**", "run": "npm test" },
+      ],
+    },
+  ],
+}
+"#;
+
+	const EQUIVALENT_YAML: &str = r#"$schema: https://example.invalid/schema.json
+onFailure: continue
+rules:
+  - name: deps
+    install: true
+  - name: lint
+    changed: src/**/*.ts
+    exclude:
+      - src/generated/**
+      - src/vendor/**
+    run: npm run lint -- --max-warnings 0
+    runIfBaseMissing: true
+    failText: "{red.bold {rule} failed}: {command} ({exitCode})"
+  - name: checks
+    jobs: 2
+    failText: checks failed
+    parallel:
+      - name: types
+        changed: [src/**/*.ts, tsconfig.json]
+        run: tsc --noEmit
+      - name: unit
+        changed: test/**
+        exclude: test/fixtures/**
+        run: npm test
+"#;
+
+	const EQUIVALENT_TOML: &str = r#""$schema" = "https://example.invalid/schema.json"
+onFailure = "continue"
+
+[[rules]]
+name = "deps"
+install = true
+
+[[rules]]
+name = "lint"
+changed = "src/**/*.ts"
+exclude = ["src/generated/**", "src/vendor/**"]
+run = "npm run lint -- --max-warnings 0"
+runIfBaseMissing = true
+failText = "{red.bold {rule} failed}: {command} ({exitCode})"
+
+[[rules]]
+name = "checks"
+jobs = 2
+failText = "checks failed"
+
+[[rules.parallel]]
+name = "types"
+changed = ["src/**/*.ts", "tsconfig.json"]
+run = "tsc --noEmit"
+
+[[rules.parallel]]
+name = "unit"
+changed = "test/**"
+exclude = "test/fixtures/**"
+run = "npm test"
+"#;
+
+	fn load_text(file_name: &str, text: &str) -> Result<Config, PullhookError> {
+		let dir = tempdir().expect("tempdir");
+		let path = dir.path().join(file_name);
+		fs::write(&path, text).expect("write config");
+		load(&path)
+	}
+
+	fn semantic_debug(config: &Config) -> String {
+		format!("{:?} {:?}", config.on_failure, config.entries)
+	}
+
+	#[test]
+	fn every_format_loads_the_same_config() {
+		let json = load_text("pullhook.json", EQUIVALENT_JSON).expect("json loads");
+
+		assert_eq!(json.on_failure, OnFailure::Continue);
+		assert_eq!(json.entries.len(), 3);
+		let Entry::Rule(lint) = &json.entries[1] else {
+			panic!("second entry should be a rule");
+		};
+		let lint_changed: Vec<_> = lint.changed.iter().map(Pattern::as_str).collect();
+		let lint_exclude: Vec<_> = lint.exclude.iter().map(Pattern::as_str).collect();
+		assert_eq!(lint_changed, ["src/**/*.ts"]);
+		assert_eq!(lint_exclude, ["src/generated/**", "src/vendor/**"]);
+		assert!(lint.run_if_base_missing);
+		let Entry::Group(checks) = &json.entries[2] else {
+			panic!("third entry should be a group");
+		};
+		assert_eq!(checks.jobs, Some(2));
+		assert_eq!(checks.rules.len(), 2);
+
+		let expected = semantic_debug(&json);
+		for (file_name, text) in [
+			("pullhook.jsonc", EQUIVALENT_JSONC),
+			("pullhook.yaml", EQUIVALENT_YAML),
+			("pullhook.toml", EQUIVALENT_TOML),
+		] {
+			let config = load_text(file_name, text).unwrap_or_else(|error| panic!("{file_name} loads: {error}"));
+			assert_eq!(
+				semantic_debug(&config),
+				expected,
+				"{file_name} must match pullhook.json"
+			);
+		}
+	}
+
+	fn rule_matches(config: &Config, files: &[&str]) -> Vec<PathBuf> {
+		let Entry::Rule(rule) = &config.entries[0] else {
+			panic!("first entry should be a rule");
+		};
+		let files = files.iter().map(PathBuf::from).collect::<Vec<_>>();
+		match_rule_paths(&rule.changed, &rule.exclude, &files)
+	}
+
+	#[test]
+	fn negated_changed_entries_exclude_files_like_lint_staged() {
+		let config = load_text(
+			"pullhook.json",
+			r#"{ "rules": [{ "name": "lint", "changed": ["src/**", "!src/generated/**"], "run": "npm run lint" }] }"#,
+		)
+		.expect("config loads");
+
+		let matched = rule_matches(&config, &["src/a.ts", "src/generated/b.ts", "README.md"]);
+
+		assert_eq!(matched, vec![PathBuf::from("src/a.ts")]);
+	}
+
+	#[test]
+	fn only_negated_changed_entries_match_everything_else() {
+		let config = load_text(
+			"pullhook.json",
+			r#"{ "rules": [{ "name": "build", "changed": ["!docs/**", "!*.md"], "run": "make" }] }"#,
+		)
+		.expect("config loads");
+
+		let matched = rule_matches(&config, &["src/a.rs", "docs/guide.txt", "README.md"]);
+
+		assert_eq!(matched, vec![PathBuf::from("src/a.rs")]);
+	}
+
+	#[test]
+	fn every_starter_config_loads() {
+		for (file_name, format) in [
+			("pullhook.json", ConfigFormat::Json),
+			("pullhook.jsonc", ConfigFormat::Jsonc),
+			("pullhook.yaml", ConfigFormat::Yaml),
+			("pullhook.toml", ConfigFormat::Toml),
+		] {
+			let config = load_text(file_name, format.starter_config())
+				.unwrap_or_else(|error| panic!("{file_name} starter loads: {error}"));
+			assert_eq!(config.entries.len(), 1, "{file_name}");
+		}
+	}
+
+	#[test]
+	fn yaml_parse_errors_name_the_file() {
+		let error = load_text("pullhook.yaml", "rules:\n  - name: [unclosed\n").expect_err("invalid yaml fails");
+		let message = error.to_string();
+
+		assert!(message.contains("pullhook.yaml"), "{message}");
+	}
+
+	#[test]
+	fn yaml_rejects_unknown_rule_fields() {
+		let error = load_text(
+			"pullhook.yaml",
+			"rules:\n  - name: lint\n    changed: src/**\n    run: x\n    excldue: y\n",
+		)
+		.expect_err("unknown field fails");
+
+		assert!(error.to_string().contains("excldue"), "{error}");
 	}
 
 	#[test]

@@ -18,6 +18,16 @@
 			},
 		],
 	},
+	// `git pull --rebase` (pull.rebase=true) runs post-rewrite instead of post-merge.
+	// Its first argument is `rebase` or `amend`; only a rebase can bring in upstream changes.
+	"post-rewrite": {
+		"jobs": [
+			{
+				"name": "package-install",
+				"run": "if [ \"{1}\" = rebase ]; then aube install; fi",
+			},
+		],
+	},
 	"pre-commit": {
 		"jobs": [
 			{

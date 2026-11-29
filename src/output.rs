@@ -90,6 +90,8 @@ pub struct Summary {
 	pub failed: usize,
 	/// Number of task directories interrupted without an exit code.
 	pub interrupted: usize,
+	/// Number of matched directories skipped because the pull removed them.
+	pub skipped: usize,
 }
 
 /// Deterministic dry-run summary payload for the final stage.
@@ -114,6 +116,8 @@ pub struct NonSuccessReport<'a> {
 	pub outcome: ResultState,
 	/// Exit code when available.
 	pub exit_code: Option<i32>,
+	/// Why the command failed to start, for spawn errors.
+	pub reason: Option<&'a str>,
 }
 
 /// Display payload for one task block.
@@ -159,7 +163,7 @@ impl Renderer {
 	pub fn render_prepare_stage(&self, pattern: &str) {
 		if self.compact {
 			let _ = pattern;
-			println!(
+			outln!(
 				"{}{}{} {}pullhook{} ready",
 				self.tokens.success_prefix,
 				self.tokens.success_symbol,
@@ -178,7 +182,7 @@ impl Renderer {
 	pub fn render_discovery_stage(&self, changed_files: usize, matched_files: usize) {
 		if self.compact {
 			if matched_files > 0 {
-				println!(
+				outln!(
 					"  {}{}{} Found {}{}{} relevant change(s) {}(changed: {}, matched: {}){}",
 					self.tokens.info_prefix,
 					self.tokens.info_symbol,
@@ -203,7 +207,7 @@ impl Renderer {
 	/// Render an optional user message stage.
 	pub fn render_message_stage(&self, message: &str) {
 		if self.compact {
-			println!(
+			outln!(
 				"  {}{}{} {}{}{}",
 				self.tokens.info_prefix,
 				self.tokens.info_symbol,
@@ -222,7 +226,7 @@ impl Renderer {
 	/// Render no-match completion stage.
 	pub fn render_no_match_stage(&self, pattern: &str, changed_files: usize, matched_files: usize) {
 		if self.compact {
-			println!(
+			outln!(
 				"  {}{}{} No relevant changes for {}{}{} {}(changed: {}, matched: {}){}",
 				self.tokens.info_prefix,
 				self.tokens.info_symbol,
@@ -239,15 +243,17 @@ impl Renderer {
 		}
 
 		self.start_section("Result");
-		println!("{} no matching files found", self.tokens.warn_badge);
+		outln!("{} no matching files found", self.tokens.warn_badge);
 	}
 
 	/// Render the dry-run stage header.
 	pub fn render_dry_run_stage(&self) {
 		if self.compact {
-			println!(
+			outln!(
 				"  {}{}{} Dry run mode",
-				self.tokens.warn_prefix, self.tokens.warn_symbol, self.tokens.warn_suffix
+				self.tokens.warn_prefix,
+				self.tokens.warn_symbol,
+				self.tokens.warn_suffix
 			);
 			return;
 		}
@@ -258,7 +264,7 @@ impl Renderer {
 	/// Render one dry-run command block.
 	pub fn render_dry_run_block(&self, relative_cwd: &str, command: &str) {
 		if self.compact {
-			println!(
+			outln!(
 				"  {}{}{} {}{}{}",
 				self.tokens.info_prefix,
 				self.tokens.info_symbol,
@@ -267,13 +273,13 @@ impl Renderer {
 				relative_cwd,
 				self.tokens.bold_suffix
 			);
-			println!("    {}{}{}", self.tokens.dim_prefix, command, self.tokens.dim_suffix);
+			outln!("    {}{}{}", self.tokens.dim_prefix, command, self.tokens.dim_suffix);
 			return;
 		}
 
 		self.print_directory(relative_cwd);
 		self.print_command(command);
-		println!("{} planned only", self.tokens.warn_badge);
+		outln!("{} planned only", self.tokens.warn_badge);
 	}
 
 	/// Render task stage header.
@@ -288,33 +294,21 @@ impl Renderer {
 	/// Render one task block.
 	pub fn render_task_block(&self, block: TaskBlock<'_>) {
 		if self.compact {
-			let (prefix, symbol, suffix) = match block.outcome {
-				ResultState::Success => (
-					self.tokens.success_prefix,
-					self.tokens.success_symbol,
-					self.tokens.success_suffix,
-				),
-				ResultState::Failed | ResultState::SpawnError => (
-					self.tokens.error_prefix,
-					self.tokens.error_symbol,
-					self.tokens.error_suffix,
-				),
-				ResultState::Interrupted => (
-					self.tokens.warn_prefix,
-					self.tokens.warn_symbol,
-					self.tokens.warn_suffix,
-				),
-			};
+			let (prefix, symbol, suffix) = self.outcome_symbol(block.outcome);
 
-			println!(
+			outln!(
 				"  {prefix}{symbol}{suffix} {}{}{}",
-				self.tokens.bold_prefix, block.relative_cwd, self.tokens.bold_suffix
+				self.tokens.bold_prefix,
+				block.relative_cwd,
+				self.tokens.bold_suffix
 			);
 
 			for command in block.commands {
-				println!(
+				outln!(
 					"    {}{}{}",
-					self.tokens.dim_prefix, command.command, self.tokens.dim_suffix
+					self.tokens.dim_prefix,
+					command.command,
+					self.tokens.dim_suffix
 				);
 				Self::print_indented_stdout(&command.stdout);
 				Self::print_indented_stderr(&command.stderr);
@@ -329,20 +323,112 @@ impl Renderer {
 			self.print_command(&command.command);
 
 			if !command.stdout.is_empty() {
-				print!("{}", command.stdout);
+				out!("{}", command.stdout);
 			}
 			if !command.stderr.is_empty() {
-				eprint!("{}", command.stderr);
+				err!("{}", command.stderr);
 			}
 		}
 
-		let (badge, status) = match block.outcome {
+		self.print_outcome_badge(block.outcome);
+	}
+
+	/// Render the header of a task whose output streams live.
+	pub fn render_stream_task_start(&self, relative_cwd: &str) {
+		if self.compact {
+			outln!(
+				"  {}{}{} {}{}{}",
+				self.tokens.info_prefix,
+				self.tokens.info_symbol,
+				self.tokens.info_suffix,
+				self.tokens.bold_prefix,
+				relative_cwd,
+				self.tokens.bold_suffix
+			);
+			return;
+		}
+
+		self.print_directory(relative_cwd);
+	}
+
+	/// Render the command label of a streamed invocation, before it starts.
+	pub fn render_stream_command(&self, command: &str) {
+		if self.compact {
+			outln!("    {}{}{}", self.tokens.dim_prefix, command, self.tokens.dim_suffix);
+			return;
+		}
+
+		self.print_command(command);
+	}
+
+	/// Render the final status of a streamed task.
+	pub fn render_stream_task_outcome(&self, relative_cwd: &str, outcome: ResultState) {
+		if self.compact {
+			let (prefix, symbol, suffix) = self.outcome_symbol(outcome);
+			outln!(
+				"  {prefix}{symbol}{suffix} {}{}{}",
+				self.tokens.bold_prefix,
+				relative_cwd,
+				self.tokens.bold_suffix
+			);
+			return;
+		}
+
+		self.print_outcome_badge(outcome);
+	}
+
+	/// Render matched directories that were skipped because the pull deleted them.
+	pub fn render_missing_dirs(&self, relative_dirs: &[String]) {
+		for relative_dir in relative_dirs {
+			if self.compact {
+				outln!(
+					"  {}{}{} Skipped {}{}{} {}(directory no longer exists){}",
+					self.tokens.warn_prefix,
+					self.tokens.warn_symbol,
+					self.tokens.warn_suffix,
+					self.tokens.bold_prefix,
+					relative_dir,
+					self.tokens.bold_suffix,
+					self.tokens.dim_prefix,
+					self.tokens.dim_suffix
+				);
+			} else {
+				outln!(
+					"{} skipped {relative_dir}: directory no longer exists",
+					self.tokens.warn_badge
+				);
+			}
+		}
+	}
+
+	const fn outcome_symbol(&self, outcome: ResultState) -> (&'static str, &'static str, &'static str) {
+		match outcome {
+			ResultState::Success => (
+				self.tokens.success_prefix,
+				self.tokens.success_symbol,
+				self.tokens.success_suffix,
+			),
+			ResultState::Failed | ResultState::SpawnError => (
+				self.tokens.error_prefix,
+				self.tokens.error_symbol,
+				self.tokens.error_suffix,
+			),
+			ResultState::Interrupted => (
+				self.tokens.warn_prefix,
+				self.tokens.warn_symbol,
+				self.tokens.warn_suffix,
+			),
+		}
+	}
+
+	fn print_outcome_badge(&self, outcome: ResultState) {
+		let (badge, status) = match outcome {
 			ResultState::Success => (self.tokens.success_badge, "success"),
 			ResultState::Failed => (self.tokens.error_badge, "failed"),
 			ResultState::Interrupted => (self.tokens.warn_badge, "interrupted"),
 			ResultState::SpawnError => (self.tokens.error_badge, "spawn_error"),
 		};
-		println!("{badge} {status}");
+		outln!("{badge} {status}");
 	}
 
 	/// Render final summary stage.
@@ -352,9 +438,9 @@ impl Renderer {
 				return;
 			}
 
-			println!();
+			outln!();
 			if summary.failed == 0 && summary.interrupted == 0 {
-				println!(
+				outln!(
 					"  {}{}{} {}{}{} task(s) completed successfully",
 					self.tokens.success_prefix,
 					self.tokens.success_symbol,
@@ -364,7 +450,7 @@ impl Renderer {
 					self.tokens.success_suffix
 				);
 			} else if summary.failed == 0 {
-				println!(
+				outln!(
 					"  {}{}{} {}{}{} task(s) interrupted",
 					self.tokens.warn_prefix,
 					self.tokens.warn_symbol,
@@ -374,7 +460,7 @@ impl Renderer {
 					self.tokens.warn_suffix
 				);
 			} else {
-				println!(
+				outln!(
 					"  {}{}{} {}{}{} task(s) failed, {} interrupted",
 					self.tokens.error_prefix,
 					self.tokens.error_symbol,
@@ -394,17 +480,22 @@ impl Renderer {
 		self.print_key_value("passed", summary.passed);
 		self.print_key_value("failed", summary.failed);
 		self.print_key_value("interrupted", summary.interrupted);
+		if summary.skipped > 0 {
+			self.print_key_value("skipped", summary.skipped);
+		}
 
 		if summary.failed == 0 && summary.interrupted == 0 {
-			println!("{} all tasks passed", self.tokens.success_badge);
+			outln!("{} all tasks passed", self.tokens.success_badge);
 		} else if summary.failed > 0 && summary.interrupted == 0 {
-			println!("{} {} task(s) failed", self.tokens.error_badge, summary.failed);
+			outln!("{} {} task(s) failed", self.tokens.error_badge, summary.failed);
 		} else if summary.failed == 0 {
-			println!("{} {} task(s) interrupted", self.tokens.warn_badge, summary.interrupted);
+			outln!("{} {} task(s) interrupted", self.tokens.warn_badge, summary.interrupted);
 		} else {
-			println!(
+			outln!(
 				"{} {} task(s) failed, {} interrupted",
-				self.tokens.error_badge, summary.failed, summary.interrupted
+				self.tokens.error_badge,
+				summary.failed,
+				summary.interrupted
 			);
 		}
 	}
@@ -412,7 +503,7 @@ impl Renderer {
 	/// Render final dry-run summary stage.
 	pub fn render_dry_run_summary_stage(&self, summary: DryRunSummary) {
 		if self.compact {
-			println!(
+			outln!(
 				"\n  {}{}{} {}{}{} planned command(s) across {} task(s)",
 				self.tokens.warn_prefix,
 				self.tokens.warn_symbol,
@@ -430,9 +521,10 @@ impl Renderer {
 		self.print_key_value("task dirs", summary.task_dirs);
 		self.print_key_value("planned commands", summary.planned_commands);
 		self.print_key_value("executed commands", 0);
-		println!(
+		outln!(
 			"{} dry run only: {} command(s) planned, 0 executed",
-			self.tokens.warn_badge, summary.planned_commands
+			self.tokens.warn_badge,
+			summary.planned_commands
 		);
 	}
 
@@ -456,82 +548,100 @@ impl Renderer {
 			ResultState::SpawnError => (
 				self.tokens.error_badge,
 				"task failed to start",
-				"spawn error".to_owned(),
+				report
+					.reason
+					.map_or_else(|| "spawn error".to_owned(), |reason| format!("spawn error: {reason}")),
 			),
 		};
 
 		if self.compact {
-			eprintln!(
+			errln!(
 				"  {}{}{} {headline}",
-				self.tokens.error_prefix, self.tokens.error_symbol, self.tokens.error_suffix
+				self.tokens.error_prefix,
+				self.tokens.error_symbol,
+				self.tokens.error_suffix
 			);
-			eprintln!(
+			errln!(
 				"    {}cwd:{} {}",
-				self.tokens.dim_prefix, self.tokens.dim_suffix, report.relative_cwd
+				self.tokens.dim_prefix,
+				self.tokens.dim_suffix,
+				report.relative_cwd
 			);
-			eprintln!(
+			errln!(
 				"    {}command:{} {}",
-				self.tokens.dim_prefix, self.tokens.dim_suffix, report.command
+				self.tokens.dim_prefix,
+				self.tokens.dim_suffix,
+				report.command
 			);
-			eprintln!(
+			errln!(
 				"    {}status:{} {status}",
-				self.tokens.dim_prefix, self.tokens.dim_suffix
+				self.tokens.dim_prefix,
+				self.tokens.dim_suffix
 			);
 			return;
 		}
 
-		eprintln!("{badge} {headline}");
-		eprintln!(
+		errln!("{badge} {headline}");
+		errln!(
 			"{}cwd{}: {}",
-			self.tokens.label_prefix, self.tokens.label_suffix, report.relative_cwd
+			self.tokens.label_prefix,
+			self.tokens.label_suffix,
+			report.relative_cwd
 		);
-		eprintln!(
+		errln!(
 			"{}command{}: {}",
-			self.tokens.label_prefix, self.tokens.label_suffix, report.command
+			self.tokens.label_prefix,
+			self.tokens.label_suffix,
+			report.command
 		);
-		eprintln!(
+		errln!(
 			"{}status{}: {status}",
-			self.tokens.label_prefix, self.tokens.label_suffix
+			self.tokens.label_prefix,
+			self.tokens.label_suffix
 		);
 	}
 
 	fn start_section(&self, title: &str) {
 		if self.section_started.replace(true) {
-			println!();
+			outln!();
 		}
-		println!("{}{}{}", self.tokens.heading_prefix, title, self.tokens.heading_suffix);
+		outln!("{}{}{}", self.tokens.heading_prefix, title, self.tokens.heading_suffix);
 	}
 
 	fn print_key_value(&self, label: &str, value: impl Display) {
-		println!(
+		outln!(
 			"{}{}{}: {value}",
-			self.tokens.label_prefix, label, self.tokens.label_suffix
+			self.tokens.label_prefix,
+			label,
+			self.tokens.label_suffix
 		);
 	}
 
 	fn print_directory(&self, relative_cwd: &str) {
-		println!(
+		outln!(
 			"{}directory{}: {relative_cwd}",
-			self.tokens.dir_label_prefix, self.tokens.dir_label_suffix
+			self.tokens.dir_label_prefix,
+			self.tokens.dir_label_suffix
 		);
 	}
 
 	fn print_command(&self, command: &str) {
-		println!(
+		outln!(
 			"{}command{}: {command}",
-			self.tokens.cmd_label_prefix, self.tokens.cmd_label_suffix
+			self.tokens.cmd_label_prefix,
+			self.tokens.cmd_label_suffix
 		);
 	}
 
 	fn print_indented_stdout(text: &str) {
 		for line in text.lines() {
-			println!("    │ {line}");
+			outln!("    │ {line}");
 		}
 	}
 
 	fn print_indented_stderr(text: &str) {
 		for line in text.lines() {
-			eprintln!("    │ {line}");
+			errln!("    │ {line}");
 		}
 	}
 }

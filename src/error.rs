@@ -1,4 +1,7 @@
 //! Domain errors for pullhook.
+//!
+//! Variants that wrap a `#[source]` keep it out of their own message: `{error:#}` and JSON `details` walk the
+//! source chain, so repeating it in the message printed every cause twice.
 
 use std::error::Error as StdError;
 
@@ -8,7 +11,7 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum PullhookError {
 	/// Git repository could not be opened or discovered.
-	#[error("failed to open git repository in `{path}`: {source}")]
+	#[error("failed to open git repository in `{path}`")]
 	GitOpen {
 		/// Path used to discover the repository.
 		path: String,
@@ -17,8 +20,15 @@ pub enum PullhookError {
 		source: Box<dyn StdError + Send + Sync>,
 	},
 
+	/// The repository has no working tree.
+	#[error("bare repositories are not supported: `{path}`")]
+	BareRepository {
+		/// Path of the bare repository.
+		path: String,
+	},
+
 	/// Git revision could not be resolved.
-	#[error("failed to resolve git revision `{revision}`: {source}")]
+	#[error("failed to resolve git revision `{revision}`")]
 	GitRevision {
 		/// Revision specification that failed.
 		revision: String,
@@ -35,7 +45,7 @@ pub enum PullhookError {
 	},
 
 	/// Git diff computation failed.
-	#[error("failed to diff `{base}` against `HEAD`: {source}")]
+	#[error("failed to diff `{base}` against `HEAD`")]
 	GitDiff {
 		/// Base revision used for the diff.
 		base: String,
@@ -49,7 +59,7 @@ pub enum PullhookError {
 	DiffBaseUnavailable,
 
 	/// Package manager detection failed while resolving install behavior.
-	#[error("{context}: {source}")]
+	#[error("{context}")]
 	PackageManagerDetection {
 		/// Human-friendly command context.
 		context: String,
@@ -129,7 +139,7 @@ pub enum PullhookError {
 	},
 
 	/// Command failed to start.
-	#[error("failed to execute `{command}` in `{cwd}`: {source}")]
+	#[error("failed to execute `{command}` in `{cwd}`")]
 	CommandIo {
 		/// Command string executed.
 		command: String,
@@ -158,4 +168,42 @@ pub enum PullhookError {
 	/// Generic domain message.
 	#[error("{0}")]
 	Message(String),
+}
+
+/// Render an error and its source chain on one line: `outer: cause: root cause`.
+///
+/// Use this wherever a `PullhookError` is shown without going through anyhow's `{:#}`, so wrapped causes such as
+/// the IO error behind [`PullhookError::CommandIo`] are not lost.
+#[must_use]
+pub fn chain_message(error: &(dyn StdError + 'static)) -> String {
+	let mut message = error.to_string();
+	let mut source = error.source();
+	while let Some(cause) = source {
+		message.push_str(": ");
+		message.push_str(&cause.to_string());
+		source = cause.source();
+	}
+	message
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{PullhookError, chain_message};
+
+	#[test]
+	fn chained_errors_mention_each_cause_once() {
+		let error = PullhookError::PackageManagerDetection {
+			context: "failed to detect package manager for --install".to_owned(),
+			source: Box::new(PullhookError::AmbiguousPackageManagers {
+				found: vec!["npm", "yarn"],
+			}),
+		};
+
+		let message = chain_message(&error);
+
+		assert_eq!(
+			message,
+			"failed to detect package manager for --install: multiple package managers detected: [\"npm\", \"yarn\"]"
+		);
+	}
 }

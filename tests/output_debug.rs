@@ -48,17 +48,17 @@ fn debug_mode_streams_outputs_and_keeps_renderer_output() {
 		"stdout stream content should not be routed into stderr",
 	);
 	assert_eq!(
-		count_occurrences(&stdout, "loaded changed files"),
+		count_occurrences(&stderr, "loaded changed files"),
 		1,
 		"changed-files diagnostic should be printed once",
 	);
 	assert_eq!(
-		count_occurrences(&stdout, "matched changed files"),
+		count_occurrences(&stderr, "matched changed files"),
 		1,
 		"matched-files diagnostic should be printed once",
 	);
 	assert_eq!(
-		count_occurrences(&stdout, "running invocation"),
+		count_occurrences(&stderr, "running invocation"),
 		2,
 		"invocation diagnostic should be printed once per task",
 	);
@@ -94,7 +94,7 @@ fn debug_mode_failure_reports_once_with_renderer_failure_copy() {
 		"failing command stderr should remain streamed once",
 	);
 	assert_eq!(
-		count_occurrences(&stdout, "running invocation"),
+		count_occurrences(&stderr, "running invocation"),
 		1,
 		"single --once invocation should emit one invocation diagnostic",
 	);

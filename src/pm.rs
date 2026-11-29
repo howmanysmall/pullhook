@@ -80,16 +80,6 @@ const LOCKFILE_DETECTION_PRIORITY: [PackageManager; 7] = [
 
 const CONFIG_DETECTION_PRIORITY: [PackageManager; 2] = [PackageManager::Deno, PackageManager::Npm];
 
-const PACKAGE_MANAGERS: &[PackageManager] = &[
-	PackageManager::Npm,
-	PackageManager::Yarn,
-	PackageManager::Pnpm,
-	PackageManager::Bun,
-	PackageManager::Deno,
-	PackageManager::Vlt,
-	PackageManager::Aube,
-];
-
 /// Supported package managers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PackageManager {
@@ -159,14 +149,31 @@ impl PackageManager {
 	}
 }
 
-/// Return all supported package managers in display order.
+/// Pattern matching every file that can make some package manager's install necessary.
+///
+/// Used to decide whether `--install` has anything to do before detecting the package manager, so a stale second
+/// lock file only matters when a relevant file actually changed.
 #[must_use]
-pub const fn package_managers() -> &'static [PackageManager] {
-	PACKAGE_MANAGERS
+pub fn any_install_pattern() -> String {
+	let mut files: Vec<&str> = LOCKFILE_DETECTION_PRIORITY
+		.into_iter()
+		.flat_map(PackageManager::watched_files)
+		.copied()
+		.collect();
+	files.sort_unstable();
+	files.dedup();
+	format!("+({})", files.join("|"))
 }
 
 /// Detect the package manager for `--install`.
+///
+/// `package.json`'s `packageManager` field (corepack) wins when it names a supported manager. Otherwise lock files
+/// decide (several distinct ones are ambiguous), then config files.
 pub fn detect_package_manager(repo_root: &Path) -> Result<PackageManager, PullhookError> {
+	if let Some(declared) = declared_package_manager(repo_root) {
+		return Ok(declared);
+	}
+
 	let detected_by_lock: Vec<_> = LOCKFILE_DETECTION_PRIORITY
 		.into_iter()
 		.filter(|package_manager| any_file_exists(repo_root, package_manager.lock_files()))
@@ -193,6 +200,18 @@ pub fn detect_package_manager(repo_root: &Path) -> Result<PackageManager, Pullho
 		root: repo_root.display().to_string(),
 	})
 }
+
+/// Manager named by `package.json`'s `packageManager` field, e.g. `"pnpm@9.12.0+sha512.…"`.
+fn declared_package_manager(repo_root: &Path) -> Option<PackageManager> {
+	let text = std::fs::read_to_string(repo_root.join("package.json")).ok()?;
+	let manifest: serde_json::Value = serde_json::from_str(&text).ok()?;
+	let declared = manifest.get("packageManager")?.as_str()?;
+	let name = declared.split('@').next()?.trim();
+	LOCKFILE_DETECTION_PRIORITY
+		.into_iter()
+		.find(|package_manager| package_manager.name() == name)
+}
+
 fn any_file_exists(root: &Path, names: &[&str]) -> bool {
 	names.iter().any(|name| root.join(name).is_file())
 }
@@ -203,7 +222,59 @@ mod tests {
 
 	use tempfile::tempdir;
 
-	use super::{PackageManager, detect_package_manager};
+	use super::{PackageManager, any_install_pattern, detect_package_manager};
+
+	#[test]
+	fn package_manager_field_resolves_ambiguous_lock_files() {
+		let dir = tempdir().expect("tempdir");
+		fs::write(dir.path().join("package-lock.json"), "{}").expect("write npm lock file");
+		fs::write(dir.path().join("pnpm-lock.yaml"), "").expect("write pnpm lock file");
+		fs::write(
+			dir.path().join("package.json"),
+			r#"{"packageManager": "pnpm@9.12.0+sha512.abc"}"#,
+		)
+		.expect("write package json");
+
+		assert_eq!(
+			detect_package_manager(dir.path()).expect("detect"),
+			PackageManager::Pnpm
+		);
+	}
+
+	#[test]
+	fn unsupported_package_manager_field_falls_back_to_lock_files() {
+		let dir = tempdir().expect("tempdir");
+		fs::write(dir.path().join("yarn.lock"), "").expect("write yarn lock file");
+		fs::write(dir.path().join("package.json"), r#"{"packageManager": "cnpm@9.0.0"}"#).expect("write package json");
+
+		assert_eq!(
+			detect_package_manager(dir.path()).expect("detect"),
+			PackageManager::Yarn
+		);
+	}
+
+	#[test]
+	fn any_install_pattern_covers_every_manager() {
+		let pattern = any_install_pattern();
+		let matcher = crate::matcher::compile(&pattern).expect("pattern compiles");
+
+		for file in [
+			"package.json",
+			"package-lock.json",
+			"yarn.lock",
+			"pnpm-lock.yaml",
+			"bun.lockb",
+			"deno.lock",
+			"vlt-lock.json",
+			"aube-lock.yaml",
+		] {
+			assert!(
+				matcher.is_match(std::path::Path::new(file)),
+				"{file} should match {pattern}"
+			);
+		}
+		assert!(!matcher.is_match(std::path::Path::new("packages/a/package.json")));
+	}
 
 	#[test]
 	fn install_pattern_matches_current_npm_contract() {

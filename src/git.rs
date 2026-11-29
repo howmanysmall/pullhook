@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gix::bstr::BStr;
+use gix::bstr::{BStr, ByteSlice as _};
 use tracing::debug;
 
 use crate::error::PullhookError;
@@ -33,7 +33,9 @@ impl GitRepo {
 		let root = local
 			.workdir()
 			.map(Path::to_path_buf)
-			.ok_or_else(|| PullhookError::Message("bare repositories are not supported".to_owned()))?;
+			.ok_or_else(|| PullhookError::BareRepository {
+				path: repo.path().display().to_string(),
+			})?;
 
 		if debug_enabled {
 			if root == current_dir {
@@ -99,13 +101,22 @@ impl GitRepo {
 	}
 }
 
+/// Implicit diff bases, most specific first.
+///
+/// `HEAD@{1}` is HEAD before the last update (merge or fast-forward pull, branch switch). After a rebase the HEAD
+/// reflog ends with `… (finish)` / `… (pick)` entries that both point at the new HEAD, so right after a rebase a
+/// candidate equal to HEAD is skipped and `ORIG_HEAD` (the pre-rebase tip) wins. Other moves that keep the commit
+/// (`checkout -b`, `reset --hard HEAD`, `stash`) keep `HEAD@{1}` and its empty diff; falling back to a stale
+/// `ORIG_HEAD` there would re-run commands for an old pull. `HEAD~1` covers fresh or shallow clones.
+const IMPLICIT_BASE_CANDIDATES: [&str; 3] = ["HEAD@{1}", "ORIG_HEAD", "HEAD~1"];
+
 fn resolve_base<'repo>(
 	repo: &'repo gix::Repository,
 	explicit: Option<&str>,
 	debug_enabled: bool,
 ) -> Result<ResolvedBase<'repo>, PullhookError> {
 	if let Some(base) = explicit {
-		let tree = try_resolve_tree(repo, base)?.ok_or_else(|| PullhookError::BaseRevisionNotFound {
+		let (_, tree) = try_resolve_tree(repo, base)?.ok_or_else(|| PullhookError::BaseRevisionNotFound {
 			revision: base.to_owned(),
 		})?;
 
@@ -118,10 +129,26 @@ fn resolve_base<'repo>(
 		});
 	}
 
-	for candidate in ["HEAD@{1}", "ORIG_HEAD", "HEAD~1"] {
-		let Some(tree) = try_resolve_tree(repo, candidate)? else {
-			continue;
+	let head_id = repo.head_id().ok().map(gix::Id::detach);
+	let just_rebased = head_reflog_ends_with_rebase(repo);
+	for candidate in IMPLICIT_BASE_CANDIDATES {
+		let (id, tree) = match try_resolve_tree(repo, candidate) {
+			Ok(Some(resolved)) => resolved,
+			Ok(None) => continue,
+			Err(error) => {
+				if debug_enabled {
+					debug!(base = candidate, %error, "skipping unreadable diff base");
+				}
+				continue;
+			}
 		};
+
+		if just_rebased && head_id == Some(id) {
+			if debug_enabled {
+				debug!(base = candidate, "skipping diff base that equals HEAD after a rebase");
+			}
+			continue;
+		}
 
 		if debug_enabled {
 			debug!(base = candidate, "selected diff base");
@@ -135,10 +162,26 @@ fn resolve_base<'repo>(
 	Err(PullhookError::DiffBaseUnavailable)
 }
 
+/// Whether the newest HEAD reflog entry finishes a rebase (`rebase (finish): …`, `pull --rebase (finish): …`).
+fn head_reflog_ends_with_rebase(repo: &gix::Repository) -> bool {
+	let Ok(head) = repo.find_reference("HEAD") else {
+		return false;
+	};
+	let mut log = head.log_iter();
+	let Ok(Some(mut newest_first)) = log.rev() else {
+		return false;
+	};
+	newest_first
+		.next()
+		.and_then(Result::ok)
+		.is_some_and(|line| line.message.contains_str("(finish)"))
+}
+
+/// Resolve `revision` to the object it names and the tree it peels to.
 fn try_resolve_tree<'repo>(
 	repo: &'repo gix::Repository,
 	revision: &str,
-) -> Result<Option<gix::Tree<'repo>>, PullhookError> {
+) -> Result<Option<(gix::ObjectId, gix::Tree<'repo>)>, PullhookError> {
 	let Ok(spec) = repo.rev_parse(revision) else {
 		return Ok(None);
 	};
@@ -152,7 +195,7 @@ fn try_resolve_tree<'repo>(
 
 	object
 		.peel_to_tree()
-		.map(Some)
+		.map(|tree| Some((id.detach(), tree)))
 		.map_err(|source| PullhookError::GitRevision {
 			revision: revision.to_owned(),
 			source: Box::new(source),
@@ -287,7 +330,7 @@ mod tests {
 
 		assert_eq!(base, "HEAD@{1}");
 		assert_eq!(changed_count, 1);
-		assert!(matched_files.is_empty());
+		assert_eq!(matched_files, Vec::<PathBuf>::new());
 	}
 
 	#[test]
@@ -303,6 +346,111 @@ mod tests {
 		assert_eq!(base, "HEAD@{1}");
 		assert_eq!(changed_count, 1);
 		assert_eq!(matched_files, vec![PathBuf::from("package-lock.json")]);
+	}
+
+	#[test]
+	fn rebase_pull_uses_pre_rebase_tip_instead_of_head_reflog() {
+		for local_commits in [1, 2] {
+			let temp = setup_rebase_pull(local_commits);
+			let repo = GitRepo::discover(&temp.path().join("local"), false).expect("discover repo");
+
+			let (base, changed_files) = repo
+				.resolve_base_and_changed_files(None, false)
+				.expect("resolve changed files");
+
+			assert_eq!(base, "ORIG_HEAD", "{local_commits} local commit(s)");
+			assert_eq!(
+				changed_files,
+				vec![PathBuf::from("package-lock.json")],
+				"{local_commits} local commit(s)"
+			);
+		}
+	}
+
+	#[test]
+	fn head_moves_that_keep_the_commit_report_no_changes() {
+		for args in [&["checkout", "-b", "new-branch"][..], &["reset", "--hard", "HEAD"][..]] {
+			let temp = setup_repo_with_merge();
+			run_git(temp.path(), args);
+			let repo = GitRepo::discover(temp.path(), false).expect("discover repo");
+
+			let (base, changed_files) = repo
+				.resolve_base_and_changed_files(None, false)
+				.expect("resolve changed files");
+
+			assert_eq!(base, "HEAD@{1}", "git {}", args.join(" "));
+			assert!(changed_files.is_empty(), "git {}: {changed_files:?}", args.join(" "));
+		}
+	}
+
+	#[test]
+	fn explicit_base_equal_to_head_is_respected() {
+		let temp = setup_repo_with_merge();
+		let repo = GitRepo::discover(temp.path(), false).expect("discover repo");
+
+		let (base, changed_files) = repo
+			.resolve_base_and_changed_files(Some("HEAD"), false)
+			.expect("resolve changed files");
+
+		assert_eq!(base, "HEAD");
+		assert!(changed_files.is_empty(), "{changed_files:?}");
+	}
+
+	#[test]
+	fn unreadable_implicit_candidate_falls_through_to_next() {
+		let temp = setup_repo_with_merge();
+		let repo_root = temp.path();
+		clear_head_reflog(repo_root);
+		fs::write(
+			repo_root.join(".git/ORIG_HEAD"),
+			"1111111111111111111111111111111111111111\n",
+		)
+		.expect("write dangling ORIG_HEAD");
+		let repo = GitRepo::discover(repo_root, false).expect("discover repo");
+
+		let (base, changed_files) = repo
+			.resolve_base_and_changed_files(None, false)
+			.expect("resolve changed files");
+
+		assert_eq!(base, "HEAD~1");
+		assert_eq!(changed_files.len(), 2);
+	}
+
+	/// Clone `upstream`, add local commits, advance upstream, then `git pull` with `pull.rebase=true`.
+	fn setup_rebase_pull(local_commits: usize) -> TempDir {
+		let temp = tempfile::tempdir().expect("create temp dir");
+		let upstream = temp.path().join("upstream");
+		let local = temp.path().join("local");
+		fs::create_dir_all(&upstream).expect("create upstream dir");
+
+		run_git(&upstream, &["init"]);
+		configure_identity(&upstream);
+		write_file(&upstream, Path::new("package-lock.json"), "{\"version\":1}\n");
+		run_git(&upstream, &["add", "."]);
+		run_git(&upstream, &["commit", "-m", "initial"]);
+
+		run_git(
+			temp.path(),
+			&["clone", "--quiet", upstream.to_str().expect("utf-8 path"), "local"],
+		);
+		configure_identity(&local);
+		for index in 0..local_commits {
+			let name = format!("local-{index}.txt");
+			write_file(&local, Path::new(&name), "local\n");
+			run_git(&local, &["add", "."]);
+			run_git(&local, &["commit", "-m", &name]);
+		}
+
+		write_file(&upstream, Path::new("package-lock.json"), "{\"version\":2}\n");
+		run_git(&upstream, &["commit", "-am", "bump lockfile"]);
+		run_git(&local, &["-c", "pull.rebase=true", "pull", "--quiet"]);
+
+		temp
+	}
+
+	fn configure_identity(repo_root: &Path) {
+		run_git(repo_root, &["config", "user.email", "pullhook@example.com"]);
+		run_git(repo_root, &["config", "user.name", "Pullhook Test"]);
 	}
 
 	fn clear_head_reflog(repo_root: &Path) {
