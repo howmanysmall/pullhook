@@ -27,7 +27,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           components: rustfmt
-          toolchain: "1.93.1"
+          toolchain: "1.100.1"
       - run: cargo fmt --all --check
 
   # Run Clippy lints
@@ -39,27 +39,46 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           components: clippy
-          toolchain: "1.93.1"
+          toolchain: "1.100.1"
       - uses: mozilla-actions/sccache-action@v0.0.9
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --all-targets --all-features -- -D warnings
 
-  # Run tests with nextest
+  # Run tests with nextest on every Unix release platform
   test:
-    name: Tests
-    runs-on: ubuntu-latest
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.93.1"
+          toolchain: "1.100.1"
       - uses: mozilla-actions/sccache-action@v0.0.9
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-binstall
         uses: cargo-bins/cargo-binstall@main
       - name: Install cargo-nextest
-        run: cargo binstall --force --no-confirm cargo-nextest@0.9.129
+        run: cargo binstall --force --no-confirm cargo-nextest@0.9.152
       - run: cargo nextest run --all-targets --all-features
+
+  # Windows is a release target: make sure the Windows-only code paths compile and lint clean
+  windows:
+    name: Windows Build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          components: clippy
+          toolchain: "1.100.1"
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - run: cargo build --release
 
   # Security audit
   audit:
@@ -69,11 +88,11 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.93.1"
+          toolchain: "1.100.1"
       - name: Install cargo-binstall
         uses: cargo-bins/cargo-binstall@main
       - name: Install cargo-audit
-        run: cargo binstall --force --no-confirm cargo-audit@0.22.1
+        run: cargo binstall --force --no-confirm cargo-audit@0.23.0
       - run: cargo audit
 
   # Dependency policy enforcement
@@ -84,13 +103,13 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.93.1"
+          toolchain: "1.100.1"
       - uses: mozilla-actions/sccache-action@v0.0.9
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-binstall
         uses: cargo-bins/cargo-binstall@main
       - name: Install cargo-deny
-        run: cargo binstall --force --no-confirm cargo-deny@0.19.0
+        run: cargo binstall --force --no-confirm cargo-deny@0.22.2
       - run: cargo deny check
 
   # Dead code detection
@@ -101,13 +120,13 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.93.1"
+          toolchain: "1.100.1"
       - uses: mozilla-actions/sccache-action@v0.0.9
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-binstall
         uses: cargo-bins/cargo-binstall@main
       - name: Install cargo-shear
-        run: cargo binstall --force --no-confirm cargo-shear@1.9.1
+        run: cargo binstall --force --no-confirm cargo-shear@1.14.1
       - run: cargo shear
 
   # Secret scanning
@@ -133,7 +152,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.93.1"
+          toolchain: "1.100.1"
       - uses: mozilla-actions/sccache-action@v0.0.9
       - uses: Swatinem/rust-cache@v2
       - env:
@@ -153,7 +172,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.93.1"
+          toolchain: "1.100.1"
       - name: Install cargo-dist
         run: |
           dist_version="$(sed -n 's/^cargo-dist-version = "\(.*\)"/\1/p' dist-workspace.toml)"
@@ -176,7 +195,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.93.1"
+          toolchain: "1.100.1"
       - uses: mozilla-actions/sccache-action@v0.0.9
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-binstall
@@ -198,13 +217,13 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.93.1"
+          toolchain: "1.100.1"
       - uses: mozilla-actions/sccache-action@v0.0.9
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-binstall
         uses: cargo-bins/cargo-binstall@main
       - name: Install cargo-zigbuild
-        run: cargo binstall --force --no-confirm cargo-zigbuild@0.22.1
+        run: cargo binstall --force --no-confirm cargo-zigbuild@0.24.1
       - name: Install Zig
         uses: goto-bus-stop/setup-zig@v2
         with:
@@ -217,7 +236,7 @@ jobs:
   ci-success:
     if: always()
     name: CI Success
-    needs: [fmt, clippy, test, audit, deny, shear, gitleaks, docs, dist-release-workflow]
+    needs: [fmt, clippy, test, windows, audit, deny, shear, gitleaks, docs, dist-release-workflow]
     runs-on: ubuntu-latest
     steps:
       - name: Check all required jobs
@@ -225,6 +244,7 @@ jobs:
           if [[ "${{ needs.fmt.result }}" != "success" || \
                 "${{ needs.clippy.result }}" != "success" || \
                 "${{ needs.test.result }}" != "success" || \
+                "${{ needs.windows.result }}" != "success" || \
                 "${{ needs.audit.result }}" != "success" || \
                 "${{ needs.deny.result }}" != "success" || \
                 "${{ needs.shear.result }}" != "success" || \
