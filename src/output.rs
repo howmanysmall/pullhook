@@ -246,6 +246,23 @@ impl Renderer {
 		outln!("{} no matching files found", self.tokens.warn_badge);
 	}
 
+	/// Render the single line `--hook` prints when the hook brought in no commits.
+	pub fn render_hook_skip(&self, reason: &str) {
+		if self.compact {
+			outln!(
+				"{}{}{} Nothing pulled {}({reason}){}",
+				self.tokens.info_prefix,
+				self.tokens.info_symbol,
+				self.tokens.info_suffix,
+				self.tokens.dim_prefix,
+				self.tokens.dim_suffix
+			);
+			return;
+		}
+
+		outln!("{} nothing pulled: {reason}", self.tokens.success_badge);
+	}
+
 	/// Render the dry-run stage header.
 	pub fn render_dry_run_stage(&self) {
 		if self.compact {

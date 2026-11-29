@@ -205,6 +205,7 @@ fn pullhook_error_code(error: &error::PullhookError) -> &'static str {
 		error::PullhookError::ConfigMissing { .. } => "config_missing",
 		error::PullhookError::ConfigValidation { .. } => "config_validation",
 		error::PullhookError::CommandIo { .. } => "command_io",
+		error::PullhookError::CommandEnv { .. } => "command_env",
 		error::PullhookError::CommandFailed { .. } => "command_failed",
 		error::PullhookError::Message(_) => "message",
 	}

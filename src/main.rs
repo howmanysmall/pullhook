@@ -4,10 +4,12 @@
 mod stdio;
 
 mod cli;
+mod command_env;
 mod commands;
 mod config;
 mod error;
 mod git;
+mod hook;
 mod json_error;
 mod matcher;
 mod output;

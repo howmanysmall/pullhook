@@ -4647,22 +4647,9 @@ fn write_file(repo_root: &Path, relative_path: &Path, contents: &str) {
 }
 
 fn write_config_rule(repo_root: &Path, name: &str, changed: &str, run: &str) {
-	write_file(
-		repo_root,
-		Path::new("pullhook.json"),
-		&format!(
-			r#"{{
-  "rules": [
-    {{
-      "name": "{name}",
-      "changed": "{changed}",
-      "run": "{run}"
-    }}
-  ]
-}}
-"#
-		),
-	);
+	let config = serde_json::json!({ "rules": [{ "name": name, "changed": changed, "run": run }] });
+	let contents = serde_json::to_string_pretty(&config).expect("serialize config");
+	write_file(repo_root, Path::new("pullhook.json"), &format!("{contents}\n"));
 }
 
 fn run_git(repo_root: &Path, args: &[&str]) {
@@ -5163,4 +5150,379 @@ fn schema_check_ignores_json_formatting() {
 	);
 
 	assert!(output.status.success(), "{}", stderr_text(&output));
+}
+
+// `--hook` and the `PULLHOOK_*` command environment.
+
+/// An upstream repository and a clone of it, where upstream has one commit (changing `package.json`) the clone has
+/// not pulled yet.
+struct PullScenario {
+	_temp: TempDir,
+	upstream: PathBuf,
+	clone: PathBuf,
+}
+
+fn setup_pull_scenario() -> PullScenario {
+	let temp = tempfile::tempdir().expect("create temp dir");
+	let upstream = temp.path().join("upstream");
+	let clone = temp.path().join("clone");
+	fs::create_dir_all(&upstream).expect("create upstream dir");
+
+	run_git(&upstream, &["init", "--quiet", "--initial-branch=main"]);
+	configure_git_user(&upstream);
+	write_file(&upstream, Path::new("package.json"), "{}\n");
+	write_file(&upstream, Path::new("README.md"), "v1\n");
+	run_git(&upstream, &["add", "--all"]);
+	run_git(&upstream, &["commit", "--quiet", "-m", "initial"]);
+
+	run_git(
+		temp.path(),
+		&["clone", "--quiet", upstream.to_str().expect("utf-8 path"), "clone"],
+	);
+	configure_git_user(&clone);
+
+	write_file(&upstream, Path::new("package.json"), "{\"v\":2}\n");
+	run_git(&upstream, &["commit", "--quiet", "--all", "-m", "upstream change"]);
+
+	PullScenario {
+		_temp: temp,
+		upstream,
+		clone,
+	}
+}
+
+fn configure_git_user(repo_root: &Path) {
+	run_git(repo_root, &["config", "user.email", "pullhook@example.com"]);
+	run_git(repo_root, &["config", "user.name", "Pullhook Test"]);
+}
+
+fn git_stdout(repo_root: &Path, args: &[&str]) -> String {
+	let output = ProcessCommand::new("git")
+		.current_dir(repo_root)
+		.args(args)
+		.output()
+		.expect("run git command");
+	assert!(output.status.success(), "git command failed: git {}", args.join(" "));
+	String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+const HOOK_DRY_RUN: &[&str] = &[
+	"--pattern",
+	"package.json",
+	"--command",
+	"echo install",
+	"--dry-run",
+	"--json",
+];
+
+fn hook_dry_run(repo_root: &Path, hook_args: &[&str]) -> serde_json::Value {
+	let args = [HOOK_DRY_RUN, hook_args].concat();
+	let output = run_pullhook(repo_root, &args);
+	assert!(output.status.success(), "{}", stderr_text(&output));
+	stdout_json(&output)
+}
+
+#[test]
+fn hook_post_merge_runs_after_a_fast_forward_pull() {
+	let scenario = setup_pull_scenario();
+	run_git(&scenario.clone, &["pull", "--quiet", "--no-rebase"]);
+
+	let value = hook_dry_run(&scenario.clone, &["--hook", "post-merge"]);
+
+	assert_eq!(value["hook"]["name"], "post-merge");
+	assert_eq!(value["hook"]["skipped"], false);
+	assert_eq!(value["matchedFiles"], serde_json::json!(["package.json"]));
+}
+
+#[test]
+fn hook_post_merge_runs_after_a_rebase_pull_without_local_commits() {
+	let scenario = setup_pull_scenario();
+	run_git(&scenario.clone, &["pull", "--quiet", "--rebase"]);
+
+	let value = hook_dry_run(&scenario.clone, &["--hook", "post-merge"]);
+
+	assert_eq!(value["hook"]["skipped"], false);
+	assert_eq!(value["matchedFiles"], serde_json::json!(["package.json"]));
+}
+
+#[test]
+fn hook_post_rewrite_runs_after_a_rebase_pull_with_local_commits() {
+	let scenario = setup_pull_scenario();
+	write_file(&scenario.clone, Path::new("local.txt"), "local\n");
+	run_git(&scenario.clone, &["add", "--all"]);
+	run_git(&scenario.clone, &["commit", "--quiet", "-m", "local"]);
+	run_git(&scenario.clone, &["pull", "--quiet", "--rebase"]);
+
+	let value = hook_dry_run(&scenario.clone, &["--hook", "post-rewrite"]);
+
+	assert_eq!(value["hook"]["skipped"], false);
+	assert_eq!(value["matchedFiles"], serde_json::json!(["package.json"]));
+}
+
+#[test]
+fn hook_post_rewrite_skips_after_amend() {
+	let temp = setup_repo_with_change(&[("package.json", "{}\n")], &[("package.json", Some("{\"v\":2}\n"))]);
+	run_git(temp.path(), &["commit", "--quiet", "--amend", "-m", "amended"]);
+
+	let value = hook_dry_run(temp.path(), &["--hook", "post-rewrite"]);
+
+	assert_eq!(value["hook"]["name"], "post-rewrite");
+	assert_eq!(value["hook"]["skipped"], true);
+	assert!(
+		value["hook"]["reason"]
+			.as_str()
+			.is_some_and(|reason| reason.contains("commit (amend)")),
+		"{value}"
+	);
+	assert_eq!(value["matchedFiles"], serde_json::json!([]));
+	assert_eq!(value["tasks"], serde_json::json!([]));
+}
+
+#[test]
+fn hook_post_merge_skips_after_a_squash_merge() {
+	let temp = setup_repo_with_change(&[("package.json", "{}\n")], &[("README.md", Some("readme\n"))]);
+	run_git(temp.path(), &["switch", "--quiet", "-c", "feature"]);
+	write_file(temp.path(), Path::new("package.json"), "{\"v\":2}\n");
+	run_git(temp.path(), &["commit", "--quiet", "--all", "-m", "feature"]);
+	run_git(temp.path(), &["switch", "--quiet", "-"]);
+	run_git(temp.path(), &["merge", "--quiet", "--squash", "feature"]);
+	run_git(temp.path(), &["commit", "--quiet", "-m", "squashed"]);
+
+	let value = hook_dry_run(temp.path(), &["--hook", "post-merge"]);
+
+	assert_eq!(value["hook"]["skipped"], true, "{value}");
+	assert_eq!(value["matchedFiles"], serde_json::json!([]));
+}
+
+#[test]
+fn hook_post_merge_skips_a_squash_merge_right_after_a_pull() {
+	let scenario = setup_pull_scenario();
+	run_git(&scenario.clone, &["pull", "--quiet", "--no-rebase"]);
+	write_file(&scenario.upstream, Path::new("README.md"), "v2\n");
+	run_git(&scenario.upstream, &["commit", "--quiet", "--all", "-m", "readme"]);
+	run_git(&scenario.clone, &["fetch", "--quiet"]);
+	// The hook fires here, before the squash is committed: HEAD has not moved, so its newest reflog entry is
+	// still the earlier pull, and an unguarded run would replay that pull's package.json change.
+	run_git(&scenario.clone, &["merge", "--quiet", "--squash", "origin/main"]);
+
+	let unguarded = hook_dry_run(&scenario.clone, &[]);
+	let guarded = hook_dry_run(&scenario.clone, &["--hook", "post-merge"]);
+
+	assert_eq!(unguarded["matchedFiles"], serde_json::json!(["package.json"]));
+	assert_eq!(guarded["hook"]["skipped"], true, "{guarded}");
+	assert_eq!(guarded["matchedFiles"], serde_json::json!([]));
+}
+
+#[test]
+fn hook_skip_prints_one_line_and_runs_nothing() {
+	let temp = setup_repo_with_change(&[("package.json", "{}\n")], &[("package.json", Some("{\"v\":2}\n"))]);
+	run_git(temp.path(), &["commit", "--quiet", "--amend", "-m", "amended"]);
+
+	let output = run_pullhook(
+		temp.path(),
+		&[
+			"--pattern",
+			"package.json",
+			"--command",
+			"touch ran.txt",
+			"--hook",
+			"post-rewrite",
+			"--render",
+			"never",
+		],
+	);
+
+	assert!(output.status.success(), "{}", stderr_text(&output));
+	assert!(!temp.path().join("ran.txt").exists());
+	let stdout = stdout_text(&output);
+	assert!(stdout.contains("nothing pulled"), "{stdout}");
+	assert_eq!(stdout.trim().lines().count(), 1, "{stdout}");
+}
+
+#[test]
+fn install_hook_skip_does_not_detect_the_package_manager() {
+	let temp = setup_repo_with_change(AMBIGUOUS_LOCKFILES, &[("package.json", Some("{\"v\":2}\n"))]);
+	run_git(temp.path(), &["commit", "--quiet", "--amend", "-m", "amended"]);
+
+	let output = run_pullhook(temp.path(), &["--install", "--hook", "post-rewrite", "--json"]);
+
+	assert!(output.status.success(), "{}", stderr_text(&output));
+	assert_eq!(stdout_json(&output)["hook"]["skipped"], true);
+}
+
+#[test]
+fn hook_conflicts_with_an_explicit_base() {
+	let temp = setup_repo_with_change(&[("package.json", "{}\n")], &[("package.json", Some("{\"v\":2}\n"))]);
+
+	let output = run_pullhook(
+		temp.path(),
+		&["--pattern", "package.json", "--hook", "post-merge", "--base", "HEAD~1"],
+	);
+
+	assert_eq!(output.status.code(), Some(2), "{}", stderr_text(&output));
+}
+
+#[test]
+fn legacy_json_reports_null_hook_without_the_flag() {
+	let temp = setup_repo_with_change(&[("package.json", "{}\n")], &[("package.json", Some("{\"v\":2}\n"))]);
+
+	let value = hook_dry_run(temp.path(), &[]);
+
+	assert_eq!(value["hook"], serde_json::Value::Null);
+}
+
+#[test]
+fn config_run_hook_skips_after_amend() {
+	let temp = setup_repo_with_change(&[("package.json", "{}\n")], &[("package.json", Some("{\"v\":2}\n"))]);
+	write_config_rule(temp.path(), "install", "package.json", "touch ran.txt");
+	run_git(temp.path(), &["add", "--all"]);
+	run_git(temp.path(), &["commit", "--quiet", "--amend", "-m", "amended"]);
+
+	let output = run_pullhook(temp.path(), &["run", "--hook", "post-rewrite", "--json"]);
+
+	assert!(output.status.success(), "{}", stderr_text(&output));
+	assert!(!temp.path().join("ran.txt").exists());
+	let value = stdout_json(&output);
+	assert_eq!(value["hook"]["skipped"], true, "{value}");
+	assert_eq!(value["changedFilesSource"], "hook-skipped");
+	assert_eq!(value["summary"]["matchedRules"], 0);
+}
+
+#[test]
+fn config_run_hook_runs_after_a_pull() {
+	let scenario = setup_pull_scenario();
+	write_config_rule(&scenario.clone, "install", "package.json", "echo install");
+	run_git(&scenario.clone, &["pull", "--quiet", "--no-rebase"]);
+
+	let output = run_pullhook(&scenario.clone, &["run", "--hook", "post-merge", "--dry-run", "--json"]);
+
+	assert!(output.status.success(), "{}", stderr_text(&output));
+	let value = stdout_json(&output);
+	assert_eq!(value["hook"]["skipped"], false, "{value}");
+	assert_eq!(value["changedFilesSource"], "git");
+}
+
+/// Shell command that records every `PULLHOOK_*` variable and both file lists under `out_dir`.
+fn env_recording_command(out_dir: &Path) -> String {
+	let out = out_dir.display();
+	format!(
+		"printf '%s\\n' \"${{PULLHOOK_ROOT-unset}}\" \"${{PULLHOOK_BASE-unset}}\" \"${{PULLHOOK_HEAD-unset}}\" > \
+		 '{out}/vars.txt' && cat \"$PULLHOOK_CHANGED_FILE_LIST\" > '{out}/changed.txt' && cat \
+		 \"$PULLHOOK_MATCHED_FILE_LIST\" >> '{out}/matched.txt'"
+	)
+}
+
+fn read_lines(path: &Path) -> Vec<String> {
+	fs::read_to_string(path)
+		.unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
+		.lines()
+		.map(str::to_owned)
+		.collect()
+}
+
+#[test]
+fn commands_receive_the_pull_in_pullhook_environment_variables() {
+	let scenario = setup_pull_scenario();
+	let pre_pull = git_stdout(&scenario.clone, &["rev-parse", "HEAD"]);
+	write_file(&scenario.upstream, Path::new("README.md"), "v2\n");
+	run_git(&scenario.upstream, &["commit", "--quiet", "--all", "-m", "readme"]);
+	run_git(&scenario.clone, &["pull", "--quiet", "--no-rebase"]);
+	let out = tempfile::tempdir().expect("create output dir");
+
+	let output = run_pullhook(
+		&scenario.clone,
+		&[
+			"--pattern",
+			"package.json",
+			"--command",
+			&env_recording_command(out.path()),
+			"--shell",
+		],
+	);
+
+	assert!(output.status.success(), "{}", stderr_text(&output));
+	let vars = read_lines(&out.path().join("vars.txt"));
+	assert_eq!(
+		fs::canonicalize(&vars[0]).expect("canonical root"),
+		fs::canonicalize(&scenario.clone).expect("canonical clone")
+	);
+	assert_eq!(vars[1], pre_pull);
+	assert_eq!(vars[2], git_stdout(&scenario.clone, &["rev-parse", "HEAD"]));
+	assert_eq!(
+		read_lines(&out.path().join("changed.txt")),
+		["README.md", "package.json"]
+	);
+	assert_eq!(read_lines(&out.path().join("matched.txt")), ["package.json"]);
+}
+
+#[test]
+fn each_task_directory_receives_only_its_own_matched_files() {
+	let temp = setup_repo_with_change(
+		&[("a/package.json", "{}\n"), ("b/package.json", "{}\n")],
+		&[
+			("a/package.json", Some("{\"v\":2}\n")),
+			("b/package.json", Some("{\"v\":2}\n")),
+		],
+	);
+	let out = tempfile::tempdir().expect("create output dir");
+	let command = format!(
+		"cp \"$PULLHOOK_MATCHED_FILE_LIST\" '{}'/\"$(basename \"$PWD\")\".txt",
+		out.path().display()
+	);
+
+	let output = run_pullhook(
+		temp.path(),
+		&["--pattern", "*/package.json", "--command", &command, "--shell"],
+	);
+
+	assert!(output.status.success(), "{}", stderr_text(&output));
+	assert_eq!(read_lines(&out.path().join("a.txt")), ["a/package.json"]);
+	assert_eq!(read_lines(&out.path().join("b.txt")), ["b/package.json"]);
+}
+
+#[test]
+fn config_rules_receive_their_matched_files() {
+	let temp = setup_repo_with_change(
+		&[("src/a.ts", "a\n"), ("README.md", "v1\n")],
+		&[("src/a.ts", Some("b\n")), ("README.md", Some("v2\n"))],
+	);
+	let out = tempfile::tempdir().expect("create output dir");
+	let command = format!(
+		"sh -c \"cp \\\"$PULLHOOK_MATCHED_FILE_LIST\\\" '{}/matched.txt'\"",
+		out.path().display()
+	);
+	write_config_rule(temp.path(), "lint", "src/**", &command);
+	run_git(temp.path(), &["add", "--all"]);
+	run_git(temp.path(), &["commit", "--quiet", "--amend", "--no-edit"]);
+
+	let output = run_pullhook(temp.path(), &["run", "--base", "HEAD~1"]);
+
+	assert!(
+		output.status.success(),
+		"{}{}",
+		stdout_text(&output),
+		stderr_text(&output)
+	);
+	assert_eq!(read_lines(&out.path().join("matched.txt")), ["src/a.ts"]);
+}
+
+#[test]
+fn explicit_changed_files_leave_base_and_head_unset() {
+	let temp = setup_repo_with_change(&[("src/a.ts", "a\n")], &[("src/a.ts", Some("b\n"))]);
+	let out = tempfile::tempdir().expect("create output dir");
+	let command = format!(
+		"sh -c \"printf '%s' \\\"${{PULLHOOK_BASE-unset}}\\\" > '{}/base.txt'\"",
+		out.path().display()
+	);
+	write_config_rule(temp.path(), "lint", "src/**", &command);
+
+	let output = run_pullhook(temp.path(), &["run", "--changed-file", "src/a.ts"]);
+
+	assert!(
+		output.status.success(),
+		"{}{}",
+		stdout_text(&output),
+		stderr_text(&output)
+	);
+	assert_eq!(read_lines(&out.path().join("base.txt")), ["unset"]);
 }

@@ -7,12 +7,14 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use clap_complete::{Shell, generate};
 
 use crate::config::ConfigFormat;
+use crate::hook::Hook;
 use crate::output::RenderMode;
 
 const ROOT_AFTER_HELP: &str = "\
 Examples:
   pullhook --pattern \"**/*.rs\" --command \"cargo test\"
   pullhook --install --dry-run
+  pullhook --install --hook post-merge
   pullhook init --format json
   pullhook run --dry-run
 
@@ -32,6 +34,7 @@ Examples:
   pullhook run --dry-run
   pullhook run --json
   pullhook run --quiet
+  pullhook run --hook post-rewrite
   pullhook run --require-match --dry-run
   pullhook run --changed-file packages/a/package-lock.json --dry-run
   pullhook run --changed-files-file .pullhook-changed --dry-run
@@ -220,6 +223,10 @@ pub struct RunArgs {
 	/// Accepted for compatibility with pullhook 1.x; every task directory already runs once.
 	#[arg(long = "unique-cwd", default_value_t = false, hide = true)]
 	pub unique_cwd: bool,
+
+	/// Skip unless the git hook running pullhook brought in commits.
+	#[arg(long = "hook", value_name = "name", value_enum, conflicts_with = "base")]
+	pub hook: Option<Hook>,
 }
 
 /// Arguments for `pullhook run`.
@@ -264,6 +271,16 @@ pub struct ConfigRunArgs {
 		help_heading = "Input options"
 	)]
 	pub changed_files_stdin: bool,
+
+	/// Skip unless the git hook running pullhook brought in commits.
+	#[arg(
+		long = "hook",
+		value_name = "name",
+		value_enum,
+		conflicts_with_all = ["base", "changed_files", "changed_files_file", "changed_files_stdin"],
+		help_heading = "Input options"
+	)]
+	pub hook: Option<Hook>,
 
 	/// Max concurrent jobs for top-level work.
 	#[arg(long = "jobs", value_name = "n", help_heading = "Execution options")]

@@ -14,9 +14,23 @@ pub struct GitRepo {
 	root: PathBuf,
 }
 
+/// Files changed between a diff base and HEAD.
+#[derive(Debug, Clone)]
+pub struct Changes {
+	/// The base as named: the explicit `--base` or the implicit candidate that won (`HEAD@{1}`, `ORIG_HEAD`, …).
+	pub base: String,
+	/// Object id the base resolved to, as hex. Stable even after later commands move HEAD.
+	pub base_id: String,
+	/// HEAD's commit id, as hex.
+	pub head_id: String,
+	/// Changed paths relative to the repository root, in diff order. Renames report the new path.
+	pub files: Vec<PathBuf>,
+}
+
 #[derive(Debug)]
 struct ResolvedBase<'repo> {
 	name: String,
+	id: gix::ObjectId,
 	tree: gix::Tree<'repo>,
 }
 
@@ -58,47 +72,51 @@ impl GitRepo {
 		&self.root
 	}
 
-	/// Resolve base and return all changed files.
-	pub fn resolve_base_and_changed_files(
-		&self,
-		explicit: Option<&str>,
-		debug_enabled: bool,
-	) -> Result<(String, Vec<PathBuf>), PullhookError> {
-		let (base, _count, files) = self.resolve_filtered_matches(explicit, |_| true, debug_enabled)?;
-		Ok((base, files))
-	}
-
-	/// Resolve base and collect changed paths that satisfy the provided filter.
-	pub fn resolve_filtered_matches<F>(
-		&self,
-		explicit: Option<&str>,
-		mut is_match: F,
-		debug_enabled: bool,
-	) -> Result<(String, usize, Vec<PathBuf>), PullhookError>
-	where
-		F: FnMut(&Path) -> bool,
-	{
+	/// Resolve the diff base (`explicit`, or the implicit candidates) and list the files changed since it.
+	pub fn changes(&self, explicit: Option<&str>, debug_enabled: bool) -> Result<Changes, PullhookError> {
 		let repo = self.repo.to_thread_local();
 		let base = resolve_base(&repo, explicit, debug_enabled)?;
-		let changes = diff_changes(&repo, &base)?;
-		let mut changed_count = 0usize;
-		let mut matched_files = Vec::new();
+		let head_id = repo.head_id().map_err(|source| PullhookError::GitDiff {
+			base: base.name.clone(),
+			source: Box::new(source),
+		})?;
+		let files: Vec<PathBuf> = diff_changes(&repo, &base)?
+			.into_iter()
+			.map(|change| relative_path_from_bstr(change.location()))
+			.collect();
 
-		for change in changes {
-			let path = relative_path_from_bstr(change.location());
-			changed_count += 1;
-
-			if debug_enabled {
+		if debug_enabled {
+			for path in &files {
 				debug!(changed = %path.display(), "changed file");
-			}
-
-			if is_match(&path) {
-				matched_files.push(path);
 			}
 		}
 
-		Ok((base.name, changed_count, matched_files))
+		Ok(Changes {
+			base_id: base.id.to_string(),
+			base: base.name,
+			head_id: head_id.to_string(),
+			files,
+		})
 	}
+
+	/// Whether a `git merge --squash` is waiting to be committed (git's `SQUASH_MSG` exists).
+	#[must_use]
+	pub fn squash_merge_in_progress(&self) -> bool {
+		self.repo.path().join("SQUASH_MSG").is_file()
+	}
+
+	/// Message of the newest HEAD reflog entry, which names the operation that last moved HEAD
+	/// (`pull: Fast-forward`, `rebase (finish): …`, `commit (amend): …`). `None` without a readable reflog.
+	#[must_use]
+	pub fn newest_head_reflog_message(&self) -> Option<String> {
+		newest_head_reflog_message(&self.repo.to_thread_local())
+	}
+}
+
+/// Whether a HEAD reflog message finishes a rebase (`rebase (finish): …`, `pull --rebase (finish): …`).
+#[must_use]
+pub fn is_rebase_finish(reflog_message: &str) -> bool {
+	reflog_message.contains("(finish)")
 }
 
 /// Implicit diff bases, most specific first.
@@ -116,7 +134,7 @@ fn resolve_base<'repo>(
 	debug_enabled: bool,
 ) -> Result<ResolvedBase<'repo>, PullhookError> {
 	if let Some(base) = explicit {
-		let (_, tree) = try_resolve_tree(repo, base)?.ok_or_else(|| PullhookError::BaseRevisionNotFound {
+		let (id, tree) = try_resolve_tree(repo, base)?.ok_or_else(|| PullhookError::BaseRevisionNotFound {
 			revision: base.to_owned(),
 		})?;
 
@@ -125,12 +143,13 @@ fn resolve_base<'repo>(
 		}
 		return Ok(ResolvedBase {
 			name: base.to_owned(),
+			id,
 			tree,
 		});
 	}
 
 	let head_id = repo.head_id().ok().map(gix::Id::detach);
-	let just_rebased = head_reflog_ends_with_rebase(repo);
+	let just_rebased = newest_head_reflog_message(repo).is_some_and(|message| is_rebase_finish(&message));
 	for candidate in IMPLICIT_BASE_CANDIDATES {
 		let (id, tree) = match try_resolve_tree(repo, candidate) {
 			Ok(Some(resolved)) => resolved,
@@ -155,6 +174,7 @@ fn resolve_base<'repo>(
 		}
 		return Ok(ResolvedBase {
 			name: candidate.to_owned(),
+			id,
 			tree,
 		});
 	}
@@ -162,19 +182,12 @@ fn resolve_base<'repo>(
 	Err(PullhookError::DiffBaseUnavailable)
 }
 
-/// Whether the newest HEAD reflog entry finishes a rebase (`rebase (finish): …`, `pull --rebase (finish): …`).
-fn head_reflog_ends_with_rebase(repo: &gix::Repository) -> bool {
-	let Ok(head) = repo.find_reference("HEAD") else {
-		return false;
-	};
+fn newest_head_reflog_message(repo: &gix::Repository) -> Option<String> {
+	let head = repo.find_reference("HEAD").ok()?;
 	let mut log = head.log_iter();
-	let Ok(Some(mut newest_first)) = log.rev() else {
-		return false;
-	};
-	newest_first
-		.next()
-		.and_then(Result::ok)
-		.is_some_and(|line| line.message.contains_str("(finish)"))
+	let mut newest_first = log.rev().ok()??;
+	let line = newest_first.next()?.ok()?;
+	Some(line.message.to_str_lossy().into_owned())
 }
 
 /// Resolve `revision` to the object it names and the tree it peels to.
@@ -239,7 +252,7 @@ mod tests {
 	use crate::error::PullhookError;
 	use crate::matcher;
 
-	use super::GitRepo;
+	use super::{Changes, GitRepo};
 
 	#[test]
 	fn discovers_repo_root_from_subdirectory() {
@@ -257,9 +270,11 @@ mod tests {
 		let temp = setup_repo_with_merge();
 		let repo = GitRepo::discover(temp.path(), false).expect("discover repo");
 
-		let (base, changed_files) = repo
-			.resolve_base_and_changed_files(None, false)
-			.expect("resolve changed files");
+		let Changes {
+			base,
+			files: changed_files,
+			..
+		} = repo.changes(None, false).expect("resolve changed files");
 
 		assert_eq!(base, "HEAD@{1}");
 		assert_eq!(
@@ -278,9 +293,11 @@ mod tests {
 		clear_head_reflog(repo_root);
 		let repo = GitRepo::discover(repo_root, false).expect("discover repo");
 
-		let (base, changed_files) = repo
-			.resolve_base_and_changed_files(None, false)
-			.expect("resolve changed files");
+		let Changes {
+			base,
+			files: changed_files,
+			..
+		} = repo.changes(None, false).expect("resolve changed files");
 
 		assert_eq!(base, "ORIG_HEAD");
 		assert_eq!(changed_files.len(), 2);
@@ -294,9 +311,11 @@ mod tests {
 		let _ = fs::remove_file(repo_root.join(".git/ORIG_HEAD"));
 		let repo = GitRepo::discover(repo_root, false).expect("discover repo");
 
-		let (base, changed_files) = repo
-			.resolve_base_and_changed_files(None, false)
-			.expect("resolve changed files");
+		let Changes {
+			base,
+			files: changed_files,
+			..
+		} = repo.changes(None, false).expect("resolve changed files");
 
 		assert_eq!(base, "HEAD~1");
 		assert_eq!(changed_files.len(), 2);
@@ -308,7 +327,7 @@ mod tests {
 		let repo = GitRepo::discover(temp.path(), false).expect("discover repo");
 
 		let error = repo
-			.resolve_base_and_changed_files(Some("definitely-not-a-ref"), false)
+			.changes(Some("definitely-not-a-ref"), false)
 			.expect_err("invalid base should fail");
 
 		assert!(matches!(
@@ -324,9 +343,14 @@ mod tests {
 		let repo = GitRepo::discover(temp.path(), false).expect("discover repo");
 		let matcher = matcher::compile("+(package.json|package-lock.json)").expect("compile matcher");
 
-		let (base, changed_count, matched_files) = repo
-			.resolve_filtered_matches(None, |path| matcher.is_match(path), false)
-			.expect("resolve filtered matches");
+		let changes = repo.changes(None, false).expect("resolve changed files");
+		let matched_files: Vec<PathBuf> = changes
+			.files
+			.iter()
+			.filter(|path| matcher.is_match(path))
+			.cloned()
+			.collect();
+		let (base, changed_count) = (changes.base, changes.files.len());
 
 		assert_eq!(base, "HEAD@{1}");
 		assert_eq!(changed_count, 1);
@@ -339,9 +363,14 @@ mod tests {
 		let repo = GitRepo::discover(temp.path(), false).expect("discover repo");
 		let matcher = matcher::compile("+(package.json|package-lock.json)").expect("compile matcher");
 
-		let (base, changed_count, matched_files) = repo
-			.resolve_filtered_matches(None, |path| matcher.is_match(path), false)
-			.expect("resolve filtered matches");
+		let changes = repo.changes(None, false).expect("resolve changed files");
+		let matched_files: Vec<PathBuf> = changes
+			.files
+			.iter()
+			.filter(|path| matcher.is_match(path))
+			.cloned()
+			.collect();
+		let (base, changed_count) = (changes.base, changes.files.len());
 
 		assert_eq!(base, "HEAD@{1}");
 		assert_eq!(changed_count, 1);
@@ -354,9 +383,11 @@ mod tests {
 			let temp = setup_rebase_pull(local_commits);
 			let repo = GitRepo::discover(&temp.path().join("local"), false).expect("discover repo");
 
-			let (base, changed_files) = repo
-				.resolve_base_and_changed_files(None, false)
-				.expect("resolve changed files");
+			let Changes {
+				base,
+				files: changed_files,
+				..
+			} = repo.changes(None, false).expect("resolve changed files");
 
 			assert_eq!(base, "ORIG_HEAD", "{local_commits} local commit(s)");
 			assert_eq!(
@@ -374,9 +405,11 @@ mod tests {
 			run_git(temp.path(), args);
 			let repo = GitRepo::discover(temp.path(), false).expect("discover repo");
 
-			let (base, changed_files) = repo
-				.resolve_base_and_changed_files(None, false)
-				.expect("resolve changed files");
+			let Changes {
+				base,
+				files: changed_files,
+				..
+			} = repo.changes(None, false).expect("resolve changed files");
 
 			assert_eq!(base, "HEAD@{1}", "git {}", args.join(" "));
 			assert!(changed_files.is_empty(), "git {}: {changed_files:?}", args.join(" "));
@@ -388,9 +421,11 @@ mod tests {
 		let temp = setup_repo_with_merge();
 		let repo = GitRepo::discover(temp.path(), false).expect("discover repo");
 
-		let (base, changed_files) = repo
-			.resolve_base_and_changed_files(Some("HEAD"), false)
-			.expect("resolve changed files");
+		let Changes {
+			base,
+			files: changed_files,
+			..
+		} = repo.changes(Some("HEAD"), false).expect("resolve changed files");
 
 		assert_eq!(base, "HEAD");
 		assert!(changed_files.is_empty(), "{changed_files:?}");
@@ -408,9 +443,11 @@ mod tests {
 		.expect("write dangling ORIG_HEAD");
 		let repo = GitRepo::discover(repo_root, false).expect("discover repo");
 
-		let (base, changed_files) = repo
-			.resolve_base_and_changed_files(None, false)
-			.expect("resolve changed files");
+		let Changes {
+			base,
+			files: changed_files,
+			..
+		} = repo.changes(None, false).expect("resolve changed files");
 
 		assert_eq!(base, "HEAD~1");
 		assert_eq!(changed_files.len(), 2);

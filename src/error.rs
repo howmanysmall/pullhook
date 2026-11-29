@@ -150,6 +150,14 @@ pub enum PullhookError {
 		source: std::io::Error,
 	},
 
+	/// The changed-file lists handed to commands could not be written.
+	#[error("failed to write the changed-file lists for commands")]
+	CommandEnv {
+		/// Underlying IO error.
+		#[source]
+		source: std::io::Error,
+	},
+
 	/// Command exited with non-zero status.
 	#[error("command failed: `{command}` in `{cwd}` exited with {status}\n{details}")]
 	CommandFailed {

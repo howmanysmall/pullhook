@@ -154,13 +154,13 @@ fn doctor_config_check(
 }
 
 fn doctor_diff_base_check(repo: &GitRepo) -> DoctorCheck {
-	match repo.resolve_base_and_changed_files(None, false) {
-		Ok((base, changed_files)) => DoctorCheck {
+	match repo.changes(None, false) {
+		Ok(changes) => DoctorCheck {
 			name: "diff base",
 			code: "diff_base_ok",
 			level: DoctorLevel::Ok,
-			summary: format!("resolved {base}"),
-			details: vec![format!("changed files: {}", changed_files.len())],
+			summary: format!("resolved {}", changes.base),
+			details: vec![format!("changed files: {}", changes.files.len())],
 			hint: Some("pass `--base <rev>` to compare against a specific revision".to_owned()),
 		},
 		Err(error::PullhookError::DiffBaseUnavailable) => DoctorCheck {

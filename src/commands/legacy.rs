@@ -7,8 +7,10 @@ use tracing::debug;
 use super::run::{invocation_output_json, result_state_label};
 use super::{discover_repo_from_cwd_for_output, effective_render_mode, ensure_json_without_debug, result_for_output};
 use crate::cli::RunArgs;
+use crate::command_env::{CommandEnv, Revisions};
 use crate::error::{self, chain_message};
-use crate::git::GitRepo;
+use crate::git::{Changes, GitRepo};
+use crate::hook::{HookCheck, hook_json};
 use crate::json_error::print_json_error;
 use crate::matcher;
 use crate::output::{DryRunSummary, NonSuccessReport, Renderer, Summary, TaskBlock};
@@ -32,7 +34,8 @@ pub(super) struct InstallPlan {
 
 #[derive(Debug, Clone)]
 struct LegacyJsonContext {
-	changed_count: usize,
+	hook: Option<HookCheck>,
+	changes: Changes,
 	run_config: RunConfig,
 	matched_files: Vec<std::path::PathBuf>,
 	invocations: Vec<runner::Invocation>,
@@ -80,9 +83,15 @@ pub fn run_legacy(cli: &RunArgs) -> Result<()> {
 
 	let renderer = Renderer::new(effective_render_mode(cli.render, cli.no_color));
 	let (_, repo) = discover_repo_from_cwd_for_output(cli.debug, cli.json)?;
+	let hook = cli.hook.map(|hook| HookCheck::run(hook, &repo));
+	if let Some(check) = hook.as_ref().filter(|check| check.skipped()) {
+		return report_hook_skip(cli, &renderer, check);
+	}
+
 	let repo_root = repo.root().to_path_buf();
 	let run_config = result_for_output(resolve_run_config(cli, &repo, &repo_root), cli.json)?;
-	let (changed_count, matched_files) = result_for_output(collect_matches(cli, &repo, &run_config), cli.json)?;
+	let (changes, matched_files) = result_for_output(collect_matches(cli, &repo, &run_config), cli.json)?;
+	let changed_count = changes.files.len();
 	let invocations = result_for_output(
 		runner::prepare_invocations(run_config.command.as_deref(), run_config.script.as_deref())
 			.context("failed to prepare command invocations"),
@@ -97,7 +106,8 @@ pub fn run_legacy(cli: &RunArgs) -> Result<()> {
 		return run_legacy_json(
 			cli,
 			&LegacyJsonContext {
-				changed_count,
+				hook,
+				changes,
 				run_config,
 				matched_files,
 				invocations,
@@ -142,6 +152,7 @@ pub fn run_legacy(cli: &RunArgs) -> Result<()> {
 		return Ok(());
 	}
 
+	let (_command_env, tasks) = plan_tasks(&tasks, &matched_files, &changes, &repo_root, run_config.once)?;
 	let results = if should_stream(tasks.len(), cli.effective_jobs(), cli.debug) {
 		renderer.render_task_stage();
 		let live = LiveTaskRenderer {
@@ -184,14 +195,18 @@ fn run_legacy_json(cli: &RunArgs, context: &LegacyJsonContext, repo_root: &std::
 		return Ok(());
 	}
 
-	let results = runner::run_tasks(
-		&context.tasks,
-		&context.invocations,
-		cli.effective_jobs(),
-		cli.shell,
-		cli.debug,
-	)
-	.context("failed to execute tasks")?;
+	let (_command_env, tasks) = result_for_output(
+		plan_tasks(
+			&context.tasks,
+			&context.matched_files,
+			&context.changes,
+			repo_root,
+			context.run_config.once,
+		),
+		true,
+	)?;
+	let results = runner::run_tasks(&tasks, &context.invocations, cli.effective_jobs(), cli.shell, cli.debug)
+		.context("failed to execute tasks")?;
 	let counts = summarize_results(&results);
 	let failure_count = counts.failed + counts.interrupted;
 	let executions = results
@@ -215,7 +230,8 @@ fn legacy_dry_run_json(
 	repo_root: &std::path::Path,
 ) -> serde_json::Value {
 	let LegacyJsonContext {
-		changed_count,
+		hook,
+		changes,
 		run_config,
 		matched_files,
 		invocations,
@@ -227,6 +243,7 @@ fn legacy_dry_run_json(
 		"code": serde_json::Value::Null,
 		"error": serde_json::Value::Null,
 		"mode": "dry-run",
+		"hook": hook_json(hook.as_ref()),
 		"pattern": run_config.pattern,
 		"command": run_config.command,
 		"script": run_config.script,
@@ -234,7 +251,7 @@ fn legacy_dry_run_json(
 		"once": run_config.once,
 		"shell": cli.shell,
 		"jobs": cli.effective_jobs(),
-		"changedCount": changed_count,
+		"changedCount": changes.files.len(),
 		"matchedFiles": matched_files.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
 		"tasks": relative_labels(tasks, repo_root),
 		"skippedDirs": relative_labels(missing_dirs, repo_root),
@@ -252,7 +269,8 @@ fn legacy_run_json(
 	error: Option<&str>,
 ) -> serde_json::Value {
 	let LegacyJsonContext {
-		changed_count,
+		hook,
+		changes,
 		run_config,
 		matched_files,
 		missing_dirs,
@@ -264,6 +282,7 @@ fn legacy_run_json(
 		"code": if error.is_some() { json!("command_failed") } else { serde_json::Value::Null },
 		"error": error,
 		"mode": "run",
+		"hook": hook_json(hook.as_ref()),
 		"pattern": run_config.pattern,
 		"command": run_config.command,
 		"script": run_config.script,
@@ -271,7 +290,7 @@ fn legacy_run_json(
 		"once": run_config.once,
 		"shell": cli.shell,
 		"jobs": cli.effective_jobs(),
-		"changedCount": changed_count,
+		"changedCount": changes.files.len(),
 		"matchedFiles": matched_files.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
 		"skippedDirs": skipped_dirs,
 		"summary": {
@@ -364,22 +383,104 @@ pub(super) fn resolve_install_plan(
 	})
 }
 
-fn collect_matches(cli: &RunArgs, repo: &GitRepo, run_config: &RunConfig) -> Result<(usize, Vec<std::path::PathBuf>)> {
+fn collect_matches(
+	cli: &RunArgs,
+	repo: &GitRepo,
+	run_config: &RunConfig,
+) -> Result<(Changes, Vec<std::path::PathBuf>)> {
 	let matcher = matcher::compile(&run_config.pattern).context("failed to compile pattern")?;
-	let (base, changed_count, matched_files) = repo
-		.resolve_filtered_matches(cli.base.as_deref(), |path| matcher.is_match(path), cli.debug)
+	let changes = repo
+		.changes(cli.base.as_deref(), cli.debug)
 		.context("failed to resolve diff base or read changed files")?;
+	let matched_files: Vec<_> = changes
+		.files
+		.iter()
+		.filter(|path| matcher.is_match(path))
+		.cloned()
+		.collect();
 
 	if cli.debug {
-		debug!(count = changed_count, "loaded changed files");
-		debug!(%base, "resolved diff base");
+		debug!(count = changes.files.len(), "loaded changed files");
+		debug!(base = %changes.base, "resolved diff base");
 		debug!(count = matched_files.len(), "matched changed files");
 		for path in &matched_files {
 			debug!(matched = %path.display(), "pattern match");
 		}
 	}
 
-	Ok((changed_count, matched_files))
+	Ok((changes, matched_files))
+}
+
+/// Pair each task directory with the `PULLHOOK_*` variables for the files that made it run. The returned
+/// [`CommandEnv`] owns the file lists, so it must outlive the tasks.
+fn plan_tasks(
+	dirs: &[std::path::PathBuf],
+	matched_files: &[std::path::PathBuf],
+	changes: &Changes,
+	repo_root: &std::path::Path,
+	once: bool,
+) -> Result<(CommandEnv, Vec<runner::Task>)> {
+	let revisions = Revisions {
+		base: changes.base_id.clone(),
+		head: changes.head_id.clone(),
+	};
+	let command_env = CommandEnv::new(repo_root, Some(&revisions), &changes.files)?;
+	let mut tasks = Vec::with_capacity(dirs.len());
+	for dir in dirs {
+		let in_dir = matched_files
+			.iter()
+			.filter(|path| once || repo_root.join(path.parent().unwrap_or_else(|| std::path::Path::new(""))) == *dir);
+		tasks.push(runner::Task {
+			cwd: dir.clone(),
+			env: command_env.task(in_dir)?,
+		});
+	}
+	Ok((command_env, tasks))
+}
+
+/// Report that the hook found nothing pulled: one line of text, or a JSON document with nothing matched.
+fn report_hook_skip(cli: &RunArgs, renderer: &Renderer, check: &HookCheck) -> Result<()> {
+	let reason = check.skip_reason.as_deref().unwrap_or_default();
+	if !cli.json {
+		renderer.render_hook_skip(reason);
+		return Ok(());
+	}
+
+	let summary = json!({
+		"matchedFiles": 0,
+		"taskDirs": 0,
+		"passed": 0,
+		"failed": 0,
+		"interrupted": 0,
+		"skipped": 0,
+	});
+	let mut report = json!({
+		"status": "ok",
+		"code": serde_json::Value::Null,
+		"error": serde_json::Value::Null,
+		"mode": if cli.dry_run { "dry-run" } else { "run" },
+		"hook": check.to_json(),
+		"pattern": cli.pattern,
+		"command": cli.command,
+		"script": cli.script,
+		"message": cli.message,
+		"once": cli.effective_once(),
+		"shell": cli.shell,
+		"jobs": cli.effective_jobs(),
+		"changedCount": 0,
+		"matchedFiles": [],
+		"skippedDirs": [],
+	});
+	if cli.dry_run {
+		report["tasks"] = json!([]);
+		report["invocations"] = json!([]);
+		report["plannedCommands"] = json!(0);
+	} else {
+		report["summary"] = summary;
+		report["results"] = json!([]);
+	}
+	outln!("{}", serde_json::to_string_pretty(&report)?);
+	Ok(())
 }
 
 pub(super) fn render_task_results(renderer: &Renderer, results: &[runner::TaskResult], repo_root: &std::path::Path) {

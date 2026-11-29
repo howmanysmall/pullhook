@@ -8,6 +8,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use rayon::prelude::*;
 use tracing::debug;
 
+use crate::command_env::TaskEnv;
 use crate::error::PullhookError;
 
 /// A runnable invocation.
@@ -90,6 +91,15 @@ impl TaskResult {
 			_ => None,
 		}
 	}
+}
+
+/// One directory's run: where its commands execute and the `PULLHOOK_*` variables they receive.
+#[derive(Debug, Clone)]
+pub struct Task {
+	/// Working directory.
+	pub cwd: PathBuf,
+	/// Extra environment variables for every invocation.
+	pub env: TaskEnv,
 }
 
 /// Task directories to run, plus matched directories that no longer exist.
@@ -204,33 +214,33 @@ pub fn plan_task_dirs(repo_root: &Path, matched_paths: &[PathBuf], once: bool) -
 ///
 /// Used when nothing runs in parallel, so long commands (`npm install`) show progress live instead of after exit.
 pub fn run_tasks_streaming(
-	tasks: &[PathBuf],
+	tasks: &[Task],
 	invocations: &[Invocation],
 	shell: bool,
 	observer: &dyn StreamObserver,
 ) -> Vec<TaskResult> {
 	tasks
 		.iter()
-		.map(|cwd| run_task_streaming(cwd, invocations, shell, observer))
+		.map(|task| run_task_streaming(task, invocations, shell, observer))
 		.collect()
 }
 
 /// Execute one task with output going straight to the terminal.
 pub fn run_task_streaming(
-	cwd: &Path,
+	task: &Task,
 	invocations: &[Invocation],
 	shell: bool,
 	observer: &dyn StreamObserver,
 ) -> TaskResult {
-	observer.task_started(cwd);
-	let result = run_task_dir_with(cwd, invocations, shell, OutputMode::Inherit, false, Some(observer));
+	observer.task_started(&task.cwd);
+	let result = run_task_dir_with(task, invocations, shell, OutputMode::Inherit, false, Some(observer));
 	observer.task_finished(&result);
 	result
 }
 
 /// Execute tasks in parallel and return results in task order.
 pub fn run_tasks(
-	tasks: &[PathBuf],
+	tasks: &[Task],
 	invocations: &[Invocation],
 	jobs: usize,
 	shell: bool,
@@ -239,7 +249,7 @@ pub fn run_tasks(
 	if tasks.len() <= 1 || jobs <= 1 {
 		return Ok(tasks
 			.iter()
-			.map(|cwd| run_task_dir(cwd, invocations, shell, debug_enabled))
+			.map(|task| run_task_dir(task, invocations, shell, debug_enabled))
 			.collect());
 	}
 
@@ -251,7 +261,7 @@ pub fn run_tasks(
 	let results = pool.install(|| {
 		tasks
 			.par_iter()
-			.map(|cwd| run_task_dir(cwd, invocations, shell, debug_enabled))
+			.map(|task| run_task_dir(task, invocations, shell, debug_enabled))
 			.collect::<Vec<_>>()
 	});
 
@@ -271,17 +281,17 @@ pub fn relative_cwd_label(cwd: &Path, repo_root: &Path) -> String {
 ///
 /// Output is captured, except in debug mode where it streams so it lines up with the debug log.
 #[must_use]
-pub fn run_task_dir(cwd: &Path, invocations: &[Invocation], shell: bool, debug_enabled: bool) -> TaskResult {
+pub fn run_task_dir(task: &Task, invocations: &[Invocation], shell: bool, debug_enabled: bool) -> TaskResult {
 	let mode = if debug_enabled {
 		OutputMode::Inherit
 	} else {
 		OutputMode::Capture
 	};
-	run_task_dir_with(cwd, invocations, shell, mode, debug_enabled, None)
+	run_task_dir_with(task, invocations, shell, mode, debug_enabled, None)
 }
 
 fn run_task_dir_with(
-	cwd: &Path,
+	task: &Task,
 	invocations: &[Invocation],
 	shell: bool,
 	mode: OutputMode,
@@ -294,13 +304,13 @@ fn run_task_dir_with(
 		if let Some(observer) = observer {
 			observer.invocation_started(&invocation.display());
 		}
-		let InvocationExecution { output, error } = run_invocation(invocation, cwd, shell, mode, debug_enabled);
+		let InvocationExecution { output, error } = run_invocation(invocation, task, shell, mode, debug_enabled);
 		let state = output.state;
 		outputs.push(output);
 
 		if let Some(error) = error {
 			return TaskResult {
-				cwd: cwd.to_path_buf(),
+				cwd: task.cwd.clone(),
 				outputs,
 				state,
 				error: Some(error),
@@ -309,7 +319,7 @@ fn run_task_dir_with(
 	}
 
 	TaskResult {
-		cwd: cwd.to_path_buf(),
+		cwd: task.cwd.clone(),
 		outputs,
 		state: ResultState::Success,
 		error: None,
@@ -318,7 +328,7 @@ fn run_task_dir_with(
 
 fn run_invocation(
 	invocation: &Invocation,
-	cwd: &Path,
+	task: &Task,
 	shell: bool,
 	mode: OutputMode,
 	debug_enabled: bool,
@@ -337,7 +347,7 @@ fn run_invocation(
 		}
 	};
 
-	run_process(command, &invocation.display(), cwd, mode, debug_enabled)
+	run_process(command, &invocation.display(), task, mode, debug_enabled)
 }
 
 /// Build a command for `program`, resolving `PATHEXT` shims on Windows.
@@ -378,12 +388,16 @@ fn shell_command(raw: &str) -> Command {
 fn run_process(
 	mut command: Command,
 	display_command: &str,
-	cwd: &Path,
+	task: &Task,
 	mode: OutputMode,
 	debug_enabled: bool,
 ) -> InvocationExecution {
+	let cwd = task.cwd.as_path();
 	// Children never read our stdin: hooks like post-rewrite feed git data there, and prompts would hang.
-	command.current_dir(cwd).stdin(Stdio::null());
+	command
+		.current_dir(cwd)
+		.stdin(Stdio::null())
+		.envs(task.env.iter().map(|(name, value)| (name, value)));
 	if debug_enabled {
 		debug!(
 			command = display_command,
@@ -544,7 +558,7 @@ mod tests {
 
 	use tempfile::tempdir;
 
-	use super::{Invocation, ResultState, parse_command, plan_task_dirs, run_task_dir};
+	use super::{Invocation, ResultState, Task, parse_command, plan_task_dirs, run_task_dir};
 
 	#[test]
 	fn plan_runs_each_directory_once_in_first_match_order() {
@@ -601,7 +615,11 @@ mod tests {
 			argv: parse_command(raw).expect("parse command"),
 		};
 
-		let result = run_task_dir(root.path(), &[invocation], false, false);
+		let task = Task {
+			cwd: root.path().to_path_buf(),
+			env: Vec::new(),
+		};
+		let result = run_task_dir(&task, &[invocation], false, false);
 
 		assert_eq!(result.state, ResultState::SpawnError);
 		assert_eq!(result.spawn_failure().as_deref(), Some("program not found"));

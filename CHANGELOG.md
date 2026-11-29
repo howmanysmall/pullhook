@@ -30,6 +30,15 @@ fixes how pullhook behaves after rebase pulls, deleted packages, and closed pipe
   | `doctor --checks-only/--codes-only` | `doctor --json \| jq '.checks'` |
   | `init --dry-run --path-only/--format-only/--action-only` | `init --dry-run --json \| jq -r .path` (or `.format`, `.action`) |
 
+### Added
+
+- `--hook post-merge|post-rewrite` (legacy mode and `pullhook run`) does nothing when the git hook fired without
+  bringing in commits: `post-rewrite` skips `git commit --amend`, and `post-merge` skips squash merges. It reads the
+  HEAD reflog instead of git's hook arguments, so it works under hk and other hook managers. The README's hook
+  recipes use it instead of the `git reflog … | grep '(finish)'` guard.
+- Commands receive `PULLHOOK_ROOT`, `PULLHOOK_BASE`, `PULLHOOK_HEAD`, and `PULLHOOK_CHANGED_FILE_LIST` /
+  `PULLHOOK_MATCHED_FILE_LIST` (files listing the changed paths, and the ones that made that command run).
+
 ### Changed (behavior)
 
 - Each task directory runs once, even when several of its files matched. Previously `package.json` and
@@ -94,7 +103,8 @@ fixes how pullhook behaves after rebase pulls, deleted packages, and closed pipe
 - pnpm 12 replaces aube: `pnpm-workspace.yaml` catalogs pin every JS tool, and `package.json` declares pnpm in
   `devEngines`.
 - The TypeScript, JSON, YAML, and TOML are linted by isentinel-lint (`@isentinel/eslint-config` 8: oxlint, ESLint,
-  and oxfmt) through the `tools/lint-configurations` workspace package, and type-checked by tsrs. `mise run lint` runs it with Biome. `.oxlintrc.json` is replaced by `oxlint.config.ts`.
+  and oxfmt) through the `tools/lint-configurations` workspace package, and type-checked by tsrs. `mise run lint`
+  runs it with Biome. `.oxlintrc.json` is replaced by `oxlint.config.ts`.
 - betterleaks replaces gitleaks (`.betterleaks.toml`). typos, `clippy.toml`, `.config/nextest.toml`,
   `.gitattributes`, and a target-scoped `deny.toml` are new.
 - CI runs the local `mise run rust:*` tasks through a `setup-rust` action:

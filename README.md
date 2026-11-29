@@ -36,40 +36,43 @@ cargo install --path .
 
 ## Hook Setup
 
-`git pull` runs the `post-merge` hook after a merge or fast-forward:
+`git pull` runs the `post-merge` hook after a merge or fast-forward. A rebase pull (`git pull --rebase` or
+`pull.rebase=true`) that replays local commits runs `post-rewrite` **instead**, so install pullhook in both:
 
 ```sh
 #!/usr/bin/env sh
 # .git/hooks/post-merge
-pullhook --install --message "Dependency files changed. Running install..."
+pullhook --install --hook post-merge --message "Dependency files changed. Running install..."
 ```
-
-If you pull with rebase (`git pull --rebase` or `pull.rebase=true`), git runs `post-rewrite` **instead** of
-`post-merge`, so add that hook too. It also fires after `git commit --amend`, which never brings in upstream changes:
 
 ```sh
 #!/usr/bin/env sh
 # .git/hooks/post-rewrite
-[ "$1" = rebase ] || exit 0
-pullhook --install --message "Dependency files changed. Running install..."
+pullhook --install --hook post-rewrite --message "Dependency files changed. Running install..."
 ```
 
-Make both executable with `chmod +x .git/hooks/post-merge .git/hooks/post-rewrite`. With
+Make both executable with `chmod +x .git/hooks/post-merge .git/hooks/post-rewrite`.
+
+`--hook` makes pullhook do nothing when the hook fired without bringing in commits. It reads the HEAD reflog, so it
+works under hook managers that don't pass git's hook arguments:
+
+- `post-merge` runs after a pull or merge, including a rebase pull with no local commits (git fast-forwards those).
+  It skips a squash merge, which doesn't move HEAD.
+- `post-rewrite` runs after a rebase. It skips `git commit --amend`, which fires the same hook.
+
+A skipped hook prints one line and exits 0. `pullhook run` (config mode) takes the same flag. With
 [hk](https://hk.jdx.dev), the same setup in `hk.pkl` is:
 
 ```pkl
 hooks {
   ["post-merge"] {
     steps {
-      ["pullhook"] { check = "pullhook --install" }
+      ["pullhook"] { check = "pullhook --install --hook post-merge" }
     }
   }
   ["post-rewrite"] {
     steps {
-      // A rebase's last HEAD reflog entry ends in "(finish)"; `commit --amend`'s does not.
-      ["pullhook"] {
-        check = "if git reflog -1 --format=%gs HEAD | grep -qF '(finish)'; then pullhook --install; fi"
-      }
+      ["pullhook"] { check = "pullhook --install --hook post-rewrite" }
     }
   }
 }
@@ -108,6 +111,7 @@ Legacy one-off options:
       --shell              Run --command via a shell
       --dry-run            Print planned commands and exit
       --json               Print machine-readable JSON instead of text output
+      --hook <name>        Skip unless the git hook running pullhook brought in commits
 ```
 
 Each subcommand has its own `--help` with examples.
@@ -164,6 +168,35 @@ repository root.
 - a leading `!` negates a single pattern (`--pattern '!*.md'` matches every file except Markdown), and a leading
   `./` is ignored, as in picomatch
 - unlike picomatch's default, `*` also matches dotfiles
+
+## Command Environment
+
+Every command pullhook runs gets these variables:
+
+| Variable | Value |
+| --- | --- |
+| `PULLHOOK_ROOT` | The repository root |
+| `PULLHOOK_BASE` | The diff base's commit id |
+| `PULLHOOK_HEAD` | `HEAD`'s commit id |
+| `PULLHOOK_CHANGED_FILE_LIST` | Path to a file listing every changed path |
+| `PULLHOOK_MATCHED_FILE_LIST` | Path to a file listing the changed paths that made this command run |
+
+The matched files are the ones in the command's directory, every match with `--once`, or the rule's own matches in
+config mode. Both lists hold one path per line, relative to the repository root, and are deleted when pullhook exits.
+`PULLHOOK_BASE` and `PULLHOOK_HEAD` are unset when the changed files came from `--changed-file`,
+`--changed-files-file`, or `--changed-files-stdin`, or when no diff base existed (`runIfBaseMissing`).
+
+```bash
+# Show what changed in each package before reinstalling it
+pullhook --pattern "packages/*/package.json" --shell \
+  --command 'git diff --stat "$PULLHOOK_BASE" "$PULLHOOK_HEAD" -- . && npm install'
+
+# Apply only the migrations the pull added
+pullhook --pattern "migrations/*.sql" --once --shell \
+  --command 'while read -r file; do psql -f "$file"; done < "$PULLHOOK_MATCHED_FILE_LIST"'
+```
+
+On Windows, `--shell` runs `cmd.exe`, so the variables are `%PULLHOOK_BASE%` and so on.
 
 ## Output
 
@@ -323,6 +356,8 @@ Every command accepts `--json` and prints one JSON document on stdout. Every doc
 - `details`: the cause chain and recovery hints
 
 Command-specific fields cover the evaluated plan, execution results with captured output, and summary counts.
+`--hook` adds a `hook` object (`name`, `skipped`, and the `reason` it skipped); without `--hook` it is `null`. A
+skipped `pullhook run` reports `changedFilesSource: "hook-skipped"`.
 Errors carry extra objects such as `packageManagerError`, `diffBaseError`, `configPathError`, or
 `unknownSelectors`.
 
@@ -336,6 +371,7 @@ Errors carry extra objects such as `packageManagerError`, `diffBaseError`, `conf
 | `invalid_pattern` | A glob is invalid |
 | `command_parse` | A command string could not be split into arguments |
 | `command_failed` | A legacy-mode command failed |
+| `command_env` | The changed-file lists for `PULLHOOK_*_FILE_LIST` could not be written |
 | `package_manager_ambiguous` / `package_manager_not_found` | `--install` detection failed |
 | `missing_required_argument` | Legacy mode without `--pattern` or `--install` |
 | `json_debug_conflict` | `--json` combined with `--debug` |

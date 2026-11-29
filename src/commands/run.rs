@@ -15,11 +15,13 @@ use super::{
 	load_config_from_cwd_for_output, on_failure_label, result_for_output,
 };
 use crate::cli::{ConfigRunArgs, ExplainArgs};
+use crate::command_env::{CommandEnv, Revisions};
 use crate::config::{
 	self, Config, Entry, EvaluatedEntry, EvaluatedGroup, EvaluatedRule, FailTextContext, OnFailure, Pattern,
 };
 use crate::error::{self, chain_message};
 use crate::git::GitRepo;
+use crate::hook::{HookCheck, hook_json};
 use crate::json_error::{UnknownSelectorError, print_json_error};
 use crate::output::{DryRunSummary, RenderMode, Renderer, Summary};
 use crate::{matcher, pm, runner};
@@ -29,6 +31,7 @@ enum ChangedFilesSource {
 	Git,
 	Explicit,
 	BaseMissing,
+	HookSkipped,
 }
 
 impl ChangedFilesSource {
@@ -37,8 +40,19 @@ impl ChangedFilesSource {
 			Self::Git => "git",
 			Self::Explicit => "explicit",
 			Self::BaseMissing => "base-missing",
+			Self::HookSkipped => "hook-skipped",
 		}
 	}
+}
+
+/// Changed files for config evaluation, and where they came from.
+#[derive(Debug)]
+struct ConfigChanges {
+	files: Vec<std::path::PathBuf>,
+	base_missing: bool,
+	source: ChangedFilesSource,
+	/// Base and HEAD commits, when the files came from a git diff.
+	revisions: Option<Revisions>,
 }
 
 pub fn run_config_command(args: &ConfigRunArgs) -> Result<()> {
@@ -46,6 +60,11 @@ pub fn run_config_command(args: &ConfigRunArgs) -> Result<()> {
 
 	let renderer = Renderer::new(effective_render_mode(args.render, args.no_color));
 	let (repo, repo_root, config) = load_config_from_cwd_for_output(args.debug, args.config.as_deref(), args.json)?;
+	let hook = args.hook.map(|hook| HookCheck::run(hook, &repo));
+	if let Some(check) = hook.as_ref().filter(|check| check.skipped()) {
+		return report_config_hook_skip(args, &renderer, &config, check);
+	}
+
 	let explicit_changed_files = collect_explicit_changed_files_for_output(
 		&args.changed_files,
 		args.changed_files_file.as_deref(),
@@ -53,7 +72,7 @@ pub fn run_config_command(args: &ConfigRunArgs) -> Result<()> {
 		&repo_root,
 		args.json,
 	)?;
-	let (changed_files, base_missing, changed_files_source) = resolve_config_changed_files_for_output(
+	let changes = resolve_config_changed_files_for_output(
 		&repo,
 		&config,
 		args.base.as_deref(),
@@ -63,7 +82,7 @@ pub fn run_config_command(args: &ConfigRunArgs) -> Result<()> {
 	)?;
 	let evaluation = filter_config_evaluation_for_output(
 		result_for_output(
-			evaluate_config(&config, &changed_files, base_missing, &repo_root, &args.rules),
+			evaluate_config(&config, &changes.files, changes.base_missing, &repo_root, &args.rules),
 			args.json,
 		)?,
 		&args.rules,
@@ -71,15 +90,7 @@ pub fn run_config_command(args: &ConfigRunArgs) -> Result<()> {
 	)?;
 
 	if args.json {
-		return run_config_command_json(
-			args,
-			&config,
-			&changed_files,
-			base_missing,
-			changed_files_source,
-			&evaluation,
-			&repo_root,
-		);
+		return run_config_command_json(args, &config, &changes, hook.as_ref(), &evaluation, &repo_root);
 	}
 
 	let matched_files = count_config_matched_files(&evaluation);
@@ -98,7 +109,15 @@ pub fn run_config_command(args: &ConfigRunArgs) -> Result<()> {
 		return ensure_required_config_match(args.require_match, &evaluation);
 	}
 
-	let counts = execute_config_entries(&renderer, config.on_failure, &evaluation, &repo_root, args)?;
+	let command_env = CommandEnv::new(&repo_root, changes.revisions.as_ref(), &changes.files)?;
+	let counts = execute_config_entries(
+		&renderer,
+		config.on_failure,
+		&evaluation,
+		&repo_root,
+		&command_env,
+		args,
+	)?;
 	let failure_count = counts.failed + counts.interrupted;
 	if !args.quiet || failure_count > 0 {
 		renderer.render_summary_stage(Summary {
@@ -120,23 +139,15 @@ pub fn run_config_command(args: &ConfigRunArgs) -> Result<()> {
 fn run_config_command_json(
 	args: &ConfigRunArgs,
 	config: &Config,
-	changed_files: &[std::path::PathBuf],
-	base_missing: bool,
-	changed_files_source: ChangedFilesSource,
+	changes: &ConfigChanges,
+	hook: Option<&HookCheck>,
 	evaluation: &[EvaluatedEntry],
 	repo_root: &std::path::Path,
 ) -> Result<()> {
 	if args.dry_run {
 		let planned_commands = count_planned_commands(evaluation);
 		let error = required_config_match_error(args.require_match, evaluation);
-		let base = config_evaluation_json(
-			config,
-			changed_files,
-			base_missing,
-			changed_files_source,
-			evaluation,
-			error,
-		);
+		let base = config_evaluation_json(config, changes, hook, evaluation, error);
 		outln!(
 			"{}",
 			serde_json::to_string_pretty(&config_dry_run_json(base, planned_commands))?
@@ -147,19 +158,17 @@ fn run_config_command_json(
 		return Ok(());
 	}
 
-	let (counts, executions) = execute_config_entries_json(config.on_failure, evaluation, repo_root, args)?;
+	let command_env = result_for_output(
+		CommandEnv::new(repo_root, changes.revisions.as_ref(), &changes.files).map_err(anyhow::Error::from),
+		true,
+	)?;
+	let (counts, executions) =
+		execute_config_entries_json(config.on_failure, evaluation, repo_root, &command_env, args)?;
 	let failure_count = counts.failed + counts.interrupted;
 	let failure_error = (failure_count > 0).then(|| format!("{failure_count} config rule(s) failed"));
 	let require_match_error = required_config_match_error(args.require_match, evaluation);
 	let error = failure_error.as_deref().or(require_match_error);
-	let base = config_evaluation_json(
-		config,
-		changed_files,
-		base_missing,
-		changed_files_source,
-		evaluation,
-		error,
-	);
+	let base = config_evaluation_json(config, changes, hook, evaluation, error);
 	outln!(
 		"{}",
 		serde_json::to_string_pretty(&config_run_json(base, counts, executions))?
@@ -170,6 +179,37 @@ fn run_config_command_json(
 	if let Some(error) = require_match_error {
 		return Err(anyhow!(error));
 	}
+	Ok(())
+}
+
+/// Report that the hook found nothing pulled: one line of text (none with `--quiet`), or a JSON document with
+/// nothing matched.
+fn report_config_hook_skip(
+	args: &ConfigRunArgs,
+	renderer: &Renderer,
+	config: &Config,
+	check: &HookCheck,
+) -> Result<()> {
+	if !args.json {
+		if !args.quiet {
+			renderer.render_hook_skip(check.skip_reason.as_deref().unwrap_or_default());
+		}
+		return Ok(());
+	}
+
+	let changes = ConfigChanges {
+		files: Vec::new(),
+		base_missing: false,
+		source: ChangedFilesSource::HookSkipped,
+		revisions: None,
+	};
+	let base = config_evaluation_json(config, &changes, Some(check), &[], None);
+	let report = if args.dry_run {
+		config_dry_run_json(base, 0)
+	} else {
+		config_run_json(base, TaskCounters::default(), Vec::new())
+	};
+	outln!("{}", serde_json::to_string_pretty(&report)?);
 	Ok(())
 }
 
@@ -200,7 +240,7 @@ pub fn explain_config_command(args: &ExplainArgs) -> Result<()> {
 		&repo_root,
 		args.json,
 	)?;
-	let (changed_files, base_missing, changed_files_source) = resolve_config_changed_files_for_output(
+	let changes = resolve_config_changed_files_for_output(
 		&repo,
 		&config,
 		args.base.as_deref(),
@@ -210,7 +250,7 @@ pub fn explain_config_command(args: &ExplainArgs) -> Result<()> {
 	)?;
 	let evaluation = filter_config_evaluation_for_output(
 		result_for_output(
-			evaluate_config(&config, &changed_files, base_missing, &repo_root, &args.rules),
+			evaluate_config(&config, &changes.files, changes.base_missing, &repo_root, &args.rules),
 			args.json,
 		)?,
 		&args.rules,
@@ -221,14 +261,7 @@ pub fn explain_config_command(args: &ExplainArgs) -> Result<()> {
 		let error = required_config_match_error(args.require_match, &evaluation);
 		outln!(
 			"{}",
-			serde_json::to_string_pretty(&config_evaluation_json(
-				&config,
-				&changed_files,
-				base_missing,
-				changed_files_source,
-				&evaluation,
-				error,
-			))?
+			serde_json::to_string_pretty(&config_evaluation_json(&config, &changes, None, &evaluation, error))?
 		);
 		if let Some(error) = error {
 			return Err(anyhow!(error));
@@ -246,7 +279,7 @@ fn resolve_config_changed_files(
 	base: Option<&str>,
 	explicit_changed_files: Option<&[std::path::PathBuf]>,
 	debug_enabled: bool,
-) -> Result<(Vec<std::path::PathBuf>, bool, ChangedFilesSource)> {
+) -> Result<ConfigChanges> {
 	if let Some(explicit_changed_files) = explicit_changed_files {
 		if debug_enabled {
 			debug!(
@@ -254,15 +287,28 @@ fn resolve_config_changed_files(
 				"using explicit config changed files"
 			);
 		}
-		return Ok((explicit_changed_files.to_vec(), false, ChangedFilesSource::Explicit));
+		return Ok(ConfigChanges {
+			files: explicit_changed_files.to_vec(),
+			base_missing: false,
+			source: ChangedFilesSource::Explicit,
+			revisions: None,
+		});
 	}
 
-	match repo.resolve_base_and_changed_files(base, debug_enabled) {
-		Ok((resolved_base, changed_files)) => {
+	match repo.changes(base, debug_enabled) {
+		Ok(changes) => {
 			if debug_enabled {
-				debug!(base = %resolved_base, changed = changed_files.len(), "resolved config changed files");
+				debug!(base = %changes.base, changed = changes.files.len(), "resolved config changed files");
 			}
-			Ok((changed_files, false, ChangedFilesSource::Git))
+			Ok(ConfigChanges {
+				files: changes.files,
+				base_missing: false,
+				source: ChangedFilesSource::Git,
+				revisions: Some(Revisions {
+					base: changes.base_id,
+					head: changes.head_id,
+				}),
+			})
 		}
 		Err(error)
 			if config_allows_base_missing(config) && matches!(error, error::PullhookError::DiffBaseUnavailable) =>
@@ -270,7 +316,12 @@ fn resolve_config_changed_files(
 			if debug_enabled {
 				debug!("diff base missing; evaluating runIfBaseMissing rules");
 			}
-			Ok((Vec::new(), true, ChangedFilesSource::BaseMissing))
+			Ok(ConfigChanges {
+				files: Vec::new(),
+				base_missing: true,
+				source: ChangedFilesSource::BaseMissing,
+				revisions: None,
+			})
 		}
 		Err(error) => Err(error).context("failed to resolve diff base or read changed files"),
 	}
@@ -283,7 +334,7 @@ fn resolve_config_changed_files_for_output(
 	explicit_changed_files: Option<&[std::path::PathBuf]>,
 	debug_enabled: bool,
 	json_output: bool,
-) -> Result<(Vec<std::path::PathBuf>, bool, ChangedFilesSource)> {
+) -> Result<ConfigChanges> {
 	match resolve_config_changed_files(repo, config, base, explicit_changed_files, debug_enabled) {
 		Ok(resolved) => Ok(resolved),
 		Err(error) => {
@@ -510,12 +561,18 @@ fn render_evaluated_rule(rule: &EvaluatedRule, all_matches: bool) {
 
 fn config_evaluation_json(
 	config: &Config,
-	changed_files: &[std::path::PathBuf],
-	base_missing: bool,
-	changed_files_source: ChangedFilesSource,
+	changes: &ConfigChanges,
+	hook: Option<&HookCheck>,
 	evaluation: &[EvaluatedEntry],
 	error: Option<&str>,
 ) -> serde_json::Value {
+	let ConfigChanges {
+		files: changed_files,
+		base_missing,
+		source: changed_files_source,
+		..
+	} = changes;
+	let (base_missing, changed_files_source) = (*base_missing, *changed_files_source);
 	let entries = evaluation.iter().map(config_entry_json).collect::<Vec<_>>();
 	let matched_files = collect_matched_files(evaluation)
 		.into_iter()
@@ -529,6 +586,7 @@ fn config_evaluation_json(
 		"error": error,
 		"path": config.path.display().to_string(),
 		"onFailure": on_failure_label(config.on_failure),
+		"hook": hook_json(hook),
 		"baseMissing": base_missing,
 		"changedFilesSource": changed_files_source.label(),
 		"changedFiles": changed_files.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
@@ -681,6 +739,7 @@ fn execute_config_entries(
 	on_failure: OnFailure,
 	evaluation: &[EvaluatedEntry],
 	repo_root: &std::path::Path,
+	command_env: &CommandEnv,
 	args: &ConfigRunArgs,
 ) -> Result<TaskCounters> {
 	let mut counts = TaskCounters::default();
@@ -691,21 +750,14 @@ fn execute_config_entries(
 				if !rule.should_run() {
 					continue;
 				}
-				let state = execute_config_rule(
-					renderer,
-					rule,
-					repo_root,
-					args.debug,
-					effective_render_mode(args.render, args.no_color),
-					args.quiet,
-				);
+				let state = execute_config_rule(renderer, rule, repo_root, command_env, args);
 				counts.add_state(state);
 			}
 			EvaluatedEntry::Group(group) => {
 				if !group.should_run() {
 					continue;
 				}
-				counts.add(execute_config_group(renderer, group, repo_root, args)?);
+				counts.add(execute_config_group(renderer, group, repo_root, command_env, args)?);
 			}
 		}
 
@@ -721,6 +773,7 @@ fn execute_config_entries_json(
 	on_failure: OnFailure,
 	evaluation: &[EvaluatedEntry],
 	repo_root: &std::path::Path,
+	command_env: &CommandEnv,
 	args: &ConfigRunArgs,
 ) -> Result<(TaskCounters, Vec<serde_json::Value>)> {
 	let mut counts = TaskCounters::default();
@@ -732,7 +785,7 @@ fn execute_config_entries_json(
 				if !rule.should_run() {
 					continue;
 				}
-				let result = run_config_rule_task(rule, repo_root, args.debug);
+				let result = run_config_rule_task(rule, repo_root, command_env, args.debug);
 				counts.add_state(result.state);
 				executions.push(rule_execution_json(
 					rule,
@@ -746,7 +799,7 @@ fn execute_config_entries_json(
 				if !group.should_run() {
 					continue;
 				}
-				let results = run_config_group_tasks(group, repo_root, args)?;
+				let results = run_config_group_tasks(group, repo_root, command_env, args)?;
 				let mut group_counts = TaskCounters::default();
 				for (_, result) in &results {
 					group_counts.add_state(result.state);
@@ -773,26 +826,27 @@ fn execute_config_rule(
 	renderer: &Renderer,
 	rule: &EvaluatedRule,
 	repo_root: &std::path::Path,
-	debug_enabled: bool,
-	render_mode: RenderMode,
-	quiet: bool,
+	command_env: &CommandEnv,
+	args: &ConfigRunArgs,
 ) -> runner::ResultState {
+	let render_mode = effective_render_mode(args.render, args.no_color);
 	// `--quiet` hides successful output, which is only known after the fact, so it keeps capturing.
-	if !quiet
-		&& should_stream(1, 1, debug_enabled)
+	if !args.quiet
+		&& should_stream(1, 1, args.debug)
 		&& let Ok(invocations) = rule_invocations(rule)
+		&& let Ok(task) = rule_task(rule, repo_root, command_env)
 	{
 		renderer.render_task_stage();
 		let live = LiveTaskRenderer { renderer, repo_root };
-		let result = runner::run_task_streaming(repo_root, &invocations, false, &live);
+		let result = runner::run_task_streaming(&task, &invocations, false, &live);
 		if result.state != runner::ResultState::Success {
 			render_rule_fail_text(rule, &result, repo_root, render_mode);
 		}
 		return result.state;
 	}
 
-	let result = run_config_rule_task(rule, repo_root, debug_enabled);
-	render_config_rule_result(renderer, rule, &result, repo_root, debug_enabled, render_mode, quiet);
+	let result = run_config_rule_task(rule, repo_root, command_env, args.debug);
+	render_config_rule_result(renderer, rule, &result, repo_root, args.debug, render_mode, args.quiet);
 	result.state
 }
 
@@ -800,9 +854,10 @@ fn execute_config_group(
 	renderer: &Renderer,
 	group: &EvaluatedGroup,
 	repo_root: &std::path::Path,
+	command_env: &CommandEnv,
 	args: &ConfigRunArgs,
 ) -> Result<TaskCounters> {
-	let results = run_config_group_tasks(group, repo_root, args)?;
+	let results = run_config_group_tasks(group, repo_root, command_env, args)?;
 
 	let mut counts = TaskCounters::default();
 	for (rule, result) in &results {
@@ -828,6 +883,7 @@ fn execute_config_group(
 fn run_config_group_tasks<'a>(
 	group: &'a EvaluatedGroup,
 	repo_root: &std::path::Path,
+	command_env: &CommandEnv,
 	args: &ConfigRunArgs,
 ) -> Result<Vec<(&'a EvaluatedRule, runner::TaskResult)>> {
 	let runnable: Vec<_> = group.rules.iter().filter(|rule| rule.should_run()).collect();
@@ -840,7 +896,7 @@ fn run_config_group_tasks<'a>(
 	if runnable.len() <= 1 || jobs <= 1 {
 		return Ok(runnable
 			.iter()
-			.map(|rule| (*rule, run_config_rule_task(rule, repo_root, args.debug)))
+			.map(|rule| (*rule, run_config_rule_task(rule, repo_root, command_env, args.debug)))
 			.collect::<Vec<_>>());
 	}
 
@@ -852,7 +908,7 @@ fn run_config_group_tasks<'a>(
 	Ok(pool.install(|| {
 		runnable
 			.par_iter()
-			.map(|rule| (*rule, run_config_rule_task(rule, repo_root, args.debug)))
+			.map(|rule| (*rule, run_config_rule_task(rule, repo_root, command_env, args.debug)))
 			.collect::<Vec<_>>()
 	}))
 }
@@ -861,16 +917,35 @@ fn rule_invocations(rule: &EvaluatedRule) -> Result<Vec<runner::Invocation>, err
 	runner::prepare_invocations(Some(rule.command.as_deref().unwrap_or_default()), None)
 }
 
-fn run_config_rule_task(rule: &EvaluatedRule, repo_root: &std::path::Path, debug_enabled: bool) -> runner::TaskResult {
-	rule_invocations(rule).map_or_else(
-		|error| runner::TaskResult {
+/// A rule runs at the repository root with its own matched files in `PULLHOOK_MATCHED_FILE_LIST`.
+fn rule_task(
+	rule: &EvaluatedRule,
+	repo_root: &std::path::Path,
+	command_env: &CommandEnv,
+) -> Result<runner::Task, error::PullhookError> {
+	Ok(runner::Task {
+		cwd: repo_root.to_path_buf(),
+		env: command_env.task(&rule.matches)?,
+	})
+}
+
+fn run_config_rule_task(
+	rule: &EvaluatedRule,
+	repo_root: &std::path::Path,
+	command_env: &CommandEnv,
+	debug_enabled: bool,
+) -> runner::TaskResult {
+	let prepared =
+		rule_invocations(rule).and_then(|invocations| Ok((invocations, rule_task(rule, repo_root, command_env)?)));
+	match prepared {
+		Ok((invocations, task)) => runner::run_task_dir(&task, &invocations, false, debug_enabled),
+		Err(error) => runner::TaskResult {
 			cwd: repo_root.to_path_buf(),
 			outputs: Vec::new(),
 			state: runner::ResultState::SpawnError,
 			error: Some(error),
 		},
-		|invocations| runner::run_task_dir(repo_root, &invocations, false, debug_enabled),
-	)
+	}
 }
 
 fn render_config_rule_result(

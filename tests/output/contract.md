@@ -43,6 +43,8 @@ staged UX with improved visual quality.
 - Discovery line appears once and includes changed count and matched count.
 - Optional message appears once and only when there is at least one match.
 - No-match path prints completion summary and exits success without task blocks.
+- `--hook` that finds nothing pulled prints one line instead of every stage (`[ok] nothing pulled: <reason>` in
+  plain mode), runs nothing, and exits success. `run --quiet` prints nothing.
 
 ## Task Block Requirements
 

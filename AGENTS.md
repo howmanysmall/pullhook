@@ -30,7 +30,7 @@ cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings   # Wi
 ### End-to-End Data Flow
 
 ```text
-CLI parse (cli.rs) -> commands::<command> -> GitRepo::discover (git.rs)
+CLI parse (cli.rs) -> commands::<command> -> GitRepo::discover (git.rs) -> --hook check (hook.rs)
   -> resolve diff base -> changed files -> match globs (matcher.rs / config.rs)
   -> plan task dirs (runner.rs) -> run: stream live (sequential) or capture (parallel, rayon)
   -> render text (output.rs) or JSON (commands/*, json_error.rs)
@@ -57,6 +57,12 @@ CLI parse (cli.rs) -> commands::<command> -> GitRepo::discover (git.rs)
   validation, rule evaluation, `failText` templates, the starter configs, and the JSON Schema.
 
 - **`git.rs`** - Repository discovery, diff-base resolution, and changed files via `gix` (no git CLI).
+
+- **`hook.rs`** - `--hook post-merge|post-rewrite`: skips runs where the hook brought in no commits (amends, squash
+  merges), judged from the newest HEAD reflog entry and `SQUASH_MSG`, not git's hook arguments.
+
+- **`command_env.rs`** - The `PULLHOOK_*` variables every command gets, with the changed and matched file lists
+  written to a temp dir that lives until the run ends.
 
 - **`matcher.rs`** - `globset` matching with an extglob shim, leading-`!` negation, and leading-`./` stripping.
 
@@ -91,6 +97,8 @@ CLI parse (cli.rs) -> commands::<command> -> GitRepo::discover (git.rs)
 - Callers stream only when `legacy::should_stream` holds: not debug, and one task or `--jobs 1`. `--json` and
   config `--quiet` always capture.
 - Child stdin is always null.
+- Every `runner::Task` carries its `PULLHOOK_*` env (`command_env.rs`), applied in `run_process`. Keep the
+  `CommandEnv` alive until the tasks finish: dropping it deletes the file lists.
 - On Windows, argv[0] is resolved with `which` (`.cmd` shims), and `--shell` uses `cmd.exe /d /s /c "<raw>"`
   through `raw_arg`.
 
