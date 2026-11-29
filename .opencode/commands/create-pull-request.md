@@ -23,15 +23,15 @@ Arguments: $ARGUMENTS
 
 2. **Create PR**: Create a well-formatted pull request
 
-    Title: conventional commits format, like
-    `feat(ecs): add entity-component-system core`
+   Title: conventional commits format, like
+   `feat(ecs): add entity-component-system core`
 
     <!--
     	Allowed (optional) scopes are optional module/component names, e.g., ecs, ui,
       etc.
     -->
 
-    Description template:
+   Description template:
 
     ```markdown
     <!--

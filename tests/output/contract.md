@@ -43,6 +43,8 @@ staged UX with improved visual quality.
 - Discovery line appears once and includes changed count and matched count.
 - Optional message appears once and only when there is at least one match.
 - No-match path prints completion summary and exits success without task blocks.
+- `--hook` that finds nothing pulled prints one line instead of every stage (`[ok] nothing pulled: <reason>` in
+  plain mode), runs nothing, and exits success. `run --quiet` prints nothing.
 
 ## Task Block Requirements
 
@@ -50,8 +52,19 @@ For each task directory, print in this order:
 
 1. Directory context label
 2. Command label
-3. Captured command output (stdout then stderr content)
+3. Command output (stdout then stderr content)
 4. Terminal status line for the task (`success`, `failed`, `interrupted`, `spawn_error`)
+
+Output is streamed or captured depending on concurrency:
+
+- **Streamed** when tasks run one at a time (a single task, `--once`, or `--jobs 1`). Labels print before the
+  command starts, the child writes straight to stdout/stderr, and the status line follows when it exits. In plain
+  mode the bytes are identical to a captured single task.
+- **Captured** when tasks run in parallel, and always for `--json` and config `run --quiet`. Blocks print after
+  execution in task order, so parallel output never interleaves.
+- Children never read pullhook's stdin.
+- Matched directories deleted by the pull print `[warn] skipped <dir>: directory no longer exists` and count as
+  `skipped` in the summary, not as failures.
 
 ## Dry-Run Block Requirements
 
@@ -86,7 +99,9 @@ Failure/interrupt summary must remain deterministic and include command context 
 
 ## Edge Case Contract
 
-- Spawn failure: task state `spawn_error`; include cwd + command context.
+- Spawn failure: task state `spawn_error`; include cwd + command context and the reason (`program not found`).
+- Closed stdout/stderr pipe: further writes to that stream are dropped; no panic, and the exit code still reflects
+  task results.
 - Signal termination/no exit code: task state `interrupted`; summary increments interrupted.
 - Non-UTF8 process output: lossy-decoded consistently; no panics.
 - Non-zero exit with empty output: emit deterministic fallback detail string.

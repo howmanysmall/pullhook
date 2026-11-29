@@ -1,133 +1,143 @@
 {
-	"$defs": {
-		"group": {
-			"additionalProperties": false,
-			"properties": {
-				"failText": {
-					"minLength": 1,
-					"type": "string"
-				},
-				"jobs": {
-					"minimum": 1,
-					"type": "integer"
-				},
-				"name": {
-					"minLength": 1,
-					"type": "string"
-				},
-				"parallel": {
-					"items": {
-						"$ref": "#/$defs/rule"
-					},
-					"minItems": 1,
-					"type": "array"
-				}
-			},
-			"required": ["name", "parallel"],
-			"type": "object"
-		},
-		"patternList": {
-			"oneOf": [
-				{
-					"minLength": 1,
-					"type": "string"
-				},
-				{
-					"items": {
-						"minLength": 1,
-						"type": "string"
-					},
-					"minItems": 1,
-					"type": "array"
-				}
-			]
-		},
-		"rule": {
-			"additionalProperties": false,
-			"oneOf": [
-				{
-					"not": {
-						"required": ["install"]
-					},
-					"required": ["changed", "run"]
-				},
-				{
-					"not": {
-						"anyOf": [
-							{
-								"required": ["changed"]
-							},
-							{
-								"required": ["run"]
-							}
-						]
-					},
-					"properties": {
-						"install": {
-							"const": true
-						}
-					},
-					"required": ["install"]
-				}
-			],
-			"properties": {
-				"changed": {
-					"$ref": "#/$defs/patternList"
-				},
-				"exclude": {
-					"$ref": "#/$defs/patternList"
-				},
-				"failText": {
-					"minLength": 1,
-					"type": "string"
-				},
-				"install": {
-					"type": "boolean"
-				},
-				"name": {
-					"minLength": 1,
-					"type": "string"
-				},
-				"run": {
-					"minLength": 1,
-					"type": "string"
-				},
-				"runIfBaseMissing": {
-					"type": "boolean"
-				}
-			},
-			"required": ["name"],
-			"type": "object"
-		}
-	},
-	"$id": "https://raw.githubusercontent.com/howmanysmall/pullhook/main/schema.json",
-	"$schema": "https://json-schema.org/draft/2020-12/schema",
-	"additionalProperties": false,
-	"properties": {
-		"$schema": {
-			"type": "string"
-		},
-		"onFailure": {
-			"default": "stop",
-			"enum": ["stop", "continue"],
-			"type": "string"
-		},
-		"rules": {
-			"items": {
-				"oneOf": [
-					{
-						"$ref": "#/$defs/rule"
-					},
-					{
-						"$ref": "#/$defs/group"
-					}
-				]
-			},
-			"minItems": 1,
-			"type": "array"
-		}
-	},
-	"required": ["rules"],
-	"title": "Pullhook config",
-	"type": "object"
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/howmanysmall/pullhook/main/schema.json",
+  "title": "pullhook config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["rules"],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "onFailure": {
+      "type": "string",
+      "enum": ["stop", "continue"],
+      "default": "stop"
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
+    }
+  },
+  "$defs": {
+    "patternList": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "changed": {
+          "$ref": "#/$defs/patternList"
+        },
+        "exclude": {
+          "$ref": "#/$defs/patternList"
+        },
+        "run": {
+          "type": "string",
+          "minLength": 1
+        },
+        "install": {
+          "type": "boolean",
+          "default": false
+        },
+        "runIfBaseMissing": {
+          "type": "boolean",
+          "default": false
+        },
+        "failText": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "oneOf": [
+        {
+          "required": ["run", "changed"],
+          "not": {
+            "required": ["install"],
+            "properties": {
+              "install": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "required": ["install"],
+          "properties": {
+            "install": {
+              "const": true
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": ["run"]
+              },
+              {
+                "required": ["changed"]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "parallel"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "jobs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "parallel": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/rule"
+          }
+        },
+        "failText": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "entry": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/rule"
+        },
+        {
+          "$ref": "#/$defs/group"
+        }
+      ]
+    }
+  }
 }

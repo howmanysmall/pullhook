@@ -1,324 +1,342 @@
 {
-	"$schema": "https://biomejs.dev/schemas/latest/schema.json",
+	"$schema": "https://biomejs.dev/schemas/2.6.6/schema.json",
 	"assist": {
 		"actions": {
-			"recommended": true,
 			"source": {
 				"noDuplicateClasses": "on",
+				// ESLint sorts imports.
 				"organizeImports": "off",
-				"recommended": true,
-				"useSortedAttributes": "on",
-				"useSortedInterfaceMembers": "on",
-				"useSortedKeys": "off",
-				"useSortedProperties": "on"
-			}
-		},
-		"enabled": true,
-		"includes": ["**", "!**/{dist,do-not-sync-ever,node_modules}/**", "!skills-lock.json", "!**/package.json"]
-	},
-
-	"files": {
-		"includes": ["**", "!**/package.json", "!skills-lock.json"]
-	},
-
-	"formatter": {
-		"attributePosition": "auto",
-		"bracketSameLine": false,
-		"bracketSpacing": true,
-		"enabled": true,
-		"expand": "auto",
-		"formatWithErrors": true,
-		"indentStyle": "tab",
-		"indentWidth": 4,
-		"lineEnding": "lf",
-		"lineWidth": 120,
-		"trailingNewline": true,
-		"useEditorconfig": false
-	},
-
-	"javascript": {
-		"assist": { "enabled": true },
-		"formatter": {
-			"arrowParentheses": "always",
-			"attributePosition": "auto",
-			"bracketSameLine": false,
-			"bracketSpacing": true,
-			"enabled": false,
-			"expand": "auto",
-			"indentStyle": "tab",
-			"indentWidth": 4,
-			"jsxQuoteStyle": "double",
-			"lineEnding": "lf",
-			"lineWidth": 120,
-			"quoteProperties": "asNeeded",
-			"quoteStyle": "double",
-			"semicolons": "always",
-			"trailingCommas": "all"
-		},
-		"globals": [],
-		"linter": { "enabled": true }
-	},
-
-	"json": {
-		"assist": { "enabled": true },
-		"formatter": {
-			"bracketSpacing": true,
-			"enabled": true,
-			"expand": "auto",
-			"indentStyle": "tab",
-			"indentWidth": 4,
-			"lineEnding": "auto",
-			"lineWidth": 120,
-			"trailingCommas": "none",
-			"trailingNewline": true
-		},
-		"linter": { "enabled": true }
-	},
-
-	"linter": {
-		"domains": {},
-		"enabled": true,
-		"rules": {
-			"a11y": { "recommended": true },
-			"complexity": {
-				"noAdjacentSpacesInRegex": "error",
-				"noBannedTypes": "error",
-				"noExcessiveCognitiveComplexity": {
-					"level": "error"
-				},
-				"noExtraBooleanCast": "error",
-				"noForEach": "error",
-				"noStaticOnlyClass": "error",
-				"noThisInStatic": "error",
-				"noUselessCatch": "error",
-				"noUselessStringRaw": "error",
-				"noUselessSwitchCase": "off",
-				"noUselessThisAlias": "error",
-				"noUselessTypeConstraint": "error",
-				"recommended": true,
-				"useArrowFunction": "off",
-				"useDateNow": "error",
-				"useFlatMap": "error"
-			},
-			"correctness": {
-				"noConstAssign": "error",
-				"noEmptyCharacterClassInRegex": "error",
-				"noEmptyPattern": "error",
-				"noGlobalObjectCalls": "error",
-				"noInvalidBuiltinInstantiation": "error",
-				"noInvalidConstructorSuper": "error",
-				"noPrecisionLoss": "error",
-				"noSelfAssign": "error",
-				"noSetterReturn": "error",
-				"noSwitchDeclarations": "error",
-				"noUndeclaredDependencies": {
-					"level": "off",
-					"options": { "devDependencies": true, "optionalDependencies": true, "peerDependencies": true }
-				},
-				"noUndeclaredVariables": "error",
-				"noUnreachable": "error",
-				"noUnreachableSuper": "error",
-				"noUnsafeFinally": "error",
-				"noUnsafeOptionalChaining": "error",
-				"noUnusedFunctionParameters": "off",
-				"noUnusedImports": {
-					"fix": "none",
-					"level": "off",
-					"options": {}
-				},
-				"noUnusedLabels": "off",
-				"noUnusedPrivateClassMembers": "off",
-				"noUnusedVariables": "off",
-				"recommended": true,
-				"useIsNan": "error",
-				"useValidForDirection": "error",
-				"useValidTypeof": "error",
-				"useYield": "error"
-			},
-			"nursery": {
-				"noAmbiguousAnchorText": "error",
-				"noDuplicatedSpreadProps": "error",
-				"noDuplicateEnumValues": "error",
-				"noExcessiveClassesPerFile": {
-					"level": "error",
-					"options": { "maxClasses": 1 }
-				},
-				"noForIn": "off",
-				"noIncrementDecrement": "off",
-				"noJsxPropsBind": "error",
-				"noLeakedRender": "error",
-				"noMisusedPromises": "off",
-				"noNestedPromises": "error",
-				"noProto": "error",
-				"noReturnAssign": "error",
-				"recommended": true,
-				"useErrorCause": "off",
-				"useSortedClasses": "error",
-				"useSpread": "error"
-			},
-			"performance": {
-				"noAccumulatingSpread": "error",
-				"noBarrelFile": "error",
-				"noDelete": "error",
-				"noDynamicNamespaceImportAccess": "error",
-				"noNamespaceImport": "error",
-				"noReExportAll": "error",
-				"recommended": true,
-				"useTopLevelRegex": "error"
-			},
-			"security": {
-				"noBlankTarget": "error",
-				"noDangerouslySetInnerHtml": "off",
-				"noGlobalEval": "error",
-				"noSecrets": "off",
-				"recommended": true
-			},
-			"style": {
-				"noCommonJs": "error",
-				"noEnum": "off",
-				"noInferrableTypes": "error",
-				"noNamespace": "error",
-				"noNegationElse": "error",
-				"noNonNullAssertion": "off",
-				"noParameterAssign": "off",
-				"noShoutyConstants": "error",
-				"noUnusedTemplateLiteral": "error",
-				"noUselessElse": "error",
-				"recommended": true,
-				"useArrayLiterals": "off",
-				"useAsConstAssertion": "error",
-				"useBlockStatements": "off",
-				"useConsistentArrayType": {
-					"level": "error",
-					"options": { "syntax": "generic" }
-				},
-				"useConsistentMemberAccessibility": "off",
-				"useDefaultParameterLast": "error",
-				"useEnumInitializers": "error",
-				"useExplicitLengthCheck": "error",
-				"useExportType": "error",
-				"useFilenamingConvention": {
-					"level": "error",
-					"options": { "filenameCases": ["kebab-case"], "requireAscii": true }
-				},
-				"useForOf": "off",
-				"useImportType": "off",
-				"useNamingConvention": "off",
-				"useNodejsImportProtocol": "error",
-				"useNumberNamespace": "error",
-				"useNumericSeparators": "off",
-				"useReactFunctionComponents": "error",
-				"useSelfClosingElements": "error",
-				"useShorthandFunctionType": "error",
-				"useSingleVarDeclarator": "error",
-				"useTemplate": "error",
-				"useThrowNewError": "error",
-				"useThrowOnlyError": "error"
-			},
-			"suspicious": {
-				"noAssignInExpressions": "error",
-				"noAsyncPromiseExecutor": "error",
-				"noCatchAssign": "error",
-				"noClassAssign": "error",
-				"noCompareNegZero": "error",
-				"noConstEnum": "off",
-				"noControlCharactersInRegex": "off",
-				"noDebugger": "error",
-				"noDuplicateCase": "error",
-				"noDuplicateClassMembers": "error",
-				"noDuplicateObjectKeys": "error",
-				"noDuplicateParameters": "error",
-				"noEmptyBlockStatements": "error",
-				"noExplicitAny": "error",
-				"noExtraNonNullAssertion": "error",
-				"noFallthroughSwitchClause": "error",
-				"noFunctionAssign": "error",
-				"noGlobalAssign": "error",
-				"noImplicitAnyLet": "error",
-				"noImportAssign": "error",
-				"noMisleadingCharacterClass": "error",
-				"noMisleadingInstantiator": "error",
-				"noPrototypeBuiltins": "error",
-				"noRedeclare": "error",
-				"noShadowRestrictedNames": "error",
-				"noSparseArray": "error",
-				"noTemplateCurlyInString": "off",
-				"noThenProperty": "error",
-				"noUnsafeDeclarationMerging": "error",
-				"noUnsafeNegation": "error",
-				"noWith": "error",
-				"recommended": true,
-				"useErrorMessage": "error",
-				"useGetterReturn": "error",
-				"useIsArray": "error",
-				"useNumberToFixedDigitsArgument": "error"
+				"preset": "recommended",
+				"useSortedAttributes": "off",
+				"useSortedEnumMembers": "on",
+				"useSortedInterfaceMembers": "off",
+				"useSortedPackageJson": "off",
+				"useSortedProperties": "on",
+				"useSortedSelectionSet": "on",
+				"useSortedTypeFields": "on"
 			}
 		}
 	},
 
-	"overrides": [
-		{
-			"assist": {
-				"actions": {
-					"recommended": true,
-					"source": {
-						"noDuplicateClasses": "on",
-						"organizeImports": "off",
-						"recommended": true,
-						"useSortedAttributes": "on",
-						"useSortedInterfaceMembers": "on",
-						"useSortedKeys": "on",
-						"useSortedProperties": "on"
+	"css": {
+		"parser": {
+			"cssModules": true,
+			"tailwindDirectives": true
+		}
+	},
+
+	"files": {
+		"includes": [
+			"**",
+			"!**/package.json",
+			"!**/*.js",
+			"!**/*-lock.{json,yaml}",
+			"!**/.opencode/goals",
+			"!.github/workflows/release.yml",
+			"!.mise",
+			"!opensrc",
+			"!schema.json"
+		]
+	},
+
+	"formatter": {
+		"formatWithErrors": true,
+		"indentWidth": 4,
+		"lineWidth": 120,
+		"useEditorconfig": false
+	},
+
+	"html": {
+		"experimentalFullSupportEnabled": true,
+		"formatter": {
+			"bracketSameLine": true,
+			"indentScriptAndStyle": true,
+			"selfCloseVoidElements": "always",
+			"whitespaceSensitivity": "strict"
+		},
+		"parser": {
+			"interpolation": true
+		}
+	},
+
+	"javascript": {
+		// The Workers runtime's handler types come from the generated
+		// worker-configuration.d.ts, which Biome does not read.
+		"globals": []
+	},
+
+	"linter": {
+		// Framework domains are scoped to the apps in `overrides`.
+		"domains": {
+			"project": "all",
+			"test": "all",
+			"turborepo": "all",
+			"types": "all"
+		},
+		"rules": {
+			"a11y": {
+				"noLabelWithoutControl": {
+					"level": "error",
+					"options": { "inputComponents": ["Input"] }
+				}
+			},
+
+			"complexity": {
+				"noDivRegex": "error",
+				"noExcessiveCognitiveComplexity": {
+					"level": "error",
+					"options": { "maxAllowedComplexity": 15 }
+				},
+				// Temporarily disabled.
+				"noExcessiveNestedCallbacks": {
+					"level": "off",
+					"options": { "max": 5 }
+				},
+				"noExcessiveNestedTestSuites": "error",
+				"noExcessiveSelectorClasses": "error",
+				"noForEach": "error",
+				"noImplicitCoercions": "error",
+				"noRedundantDefaultExport": "error",
+				"noUnnecessaryTemplateExpression": "error",
+				"noUselessCatchBinding": "error",
+				"noUselessReturn": "error",
+				"noUselessStringConcat": "error",
+				"preset": "none",
+				"useArrayFind": "error",
+				"useArraySome": "error",
+				"useDateNow": "error",
+				"useFlatMap": "error",
+				"useLiteralKeys": "error",
+				"useMathMinMax": "error",
+				"useOptionalChain": "error",
+				"useRegexpTest": "error",
+				"useSimpleNumberKeys": "error",
+				"useWhile": "error"
+			},
+
+			"correctness": {
+				"noComponentHookFactories": "error",
+				"noGlobalDirnameFilename": "error",
+				"noJsxNamespace": "error",
+				"noUndeclaredDependencies": "off",
+				"noUndeclaredVariables": {
+					"level": "error",
+					"options": { "checkTypes": true }
+				},
+				"noUnresolvedImports": "off",
+				"noUnusedImports": "error",
+				"noUnusedInstantiation": "error",
+				"noUnusedPrivateClassMembers": "error",
+				"noUnusedVariables": "error",
+				"useImportExtensions": "off",
+				"useInlineScriptId": "error",
+				"useJsonImportAttributes": "off",
+				"useSingleJsDocAsterisk": "error"
+			},
+
+			"nursery": {
+				"noAstroSetHtmlDirective": "error",
+				"noBaseToString": "error",
+				"noBunModules": "error",
+				"noExtendNative": "error",
+				"noFloatingPromises": "error",
+				"noImpliedEval": "error",
+				"noInvalidFileInputAccept": "error",
+				"noInvalidPropertyInitValue": "error",
+				"noJsRestrictedProperties": "error",
+				"noJsonUnsafeValues": "error",
+				"noMisleadingReturnType": "off",
+				"noMisusedPromises": "error",
+				"noNegationInEqualityCheck": "error",
+				"noNonScalableViewport": "error",
+				"noObsoleteTags": "error",
+				"noRestrictedDependencies": "error",
+				"noReturnInFinally": "error",
+				"noTailwindArbitraryValue": "off",
+				"noThisOutsideOfClass": "error",
+				// Does not understand classes used from Astro files.
+				"noUndeclaredClasses": "off",
+				"noUndeclaredCustomProperties": "off",
+				"noUnmodifiedLoopCondition": "error",
+				"noUnsafeIframeSandbox": "error",
+				"noUnsafePlusOperands": "error",
+				// Does not see classes used from MDX.
+				"noUnusedClasses": "off",
+				"noUselessTypeConversion": "off",
+				"noXorAsExponentiation": "error",
+				"useAstroClientOnlyDirectiveValue": "error",
+				"useAwaitThenable": "error",
+				"useBetterDomTraversing": "error",
+				"useConsistentFunctionStyle": {
+					"level": "error",
+					"options": {
+						"allowArrowFunctions": false,
+						"style": "declaration"
 					}
 				},
-				"enabled": true
+				"useConsistentObjectKeys": "error",
+				"useControlLabel": "error",
+				"useDisposables": "error",
+				"useExhaustiveSwitchCases": "error",
+				"useFlatMathMinMax": "error",
+				"useIncludes": "error",
+				"useModernMathApis": "error",
+				"useNamedLayer": "error",
+				"useNullishCoalescing": "error",
+				"useReactCompiler": {
+					"level": "error",
+					"options": { "compilationMode": "infer" }
+				},
+				"useReactNamingConvention": "error",
+				"useRegexpExec": "error",
+				"useStringStartsEndsWith": "error",
+				"useTailwindShorthandClasses": "error",
+				"useTailwindSortedClasses": "off",
+				"useValidTestTitle": "error"
 			},
-			"includes": ["**/*.{json,jsonc,code-workspace}"]
-		},
 
-		{
-			"includes": [
-				".vscode/**",
-				".vscode/*.code-snippets",
-				"**/*.code-workspace",
-				"opencode.jsonc",
-				"lefthook.jsonc",
-				"*.code-snippets"
-			],
-			"json": {
-				"formatter": {
-					"enabled": true,
-					"indentStyle": "tab",
-					"indentWidth": 4,
-					"lineWidth": 120,
-					"trailingCommas": "all"
+			"performance": {
+				"noAccumulatingSpread": "error",
+				"noDelete": "error",
+				"noJsxPropsBind": "off",
+				"noSyncScripts": "error",
+				"useDomNodeTextContent": "error",
+				"useTopLevelRegex": "error"
+			},
+
+			"security": {
+				"noDangerouslySetInnerHtml": "off",
+				"useIframeSandbox": "error"
+			},
+
+			"style": {
+				"noCommonJs": "error",
+				"noDescendingSpecificity": "error",
+				"noDoneCallback": "error",
+				"noExcessiveClassesPerFile": {
+					"level": "error",
+					"options": { "maxClasses": 3 }
 				},
-				"linter": { "enabled": true },
-				"parser": {
-					"allowComments": true,
-					"allowTrailingCommas": true
-				}
+				"noExportedImports": "error",
+				"noHeadElement": "error",
+				"noImplicitBoolean": "error",
+				"noInferrableTypes": "error",
+				"noJsxLiterals": "error",
+				"noMultiAssign": "error",
+				"noMultilineString": "error",
+				"noNamespace": "error",
+				"noNegationElse": "error",
+				"noNestedTernary": "error",
+				"noNonNullAssertion": "off",
+				"noParameterAssign": "error",
+				"noParameterProperties": "error",
+				"noRestrictedGlobals": "error",
+				"noRestrictedImports": "error",
+				"noRestrictedTypes": {
+					"level": "error",
+					"options": {
+						"types": {
+							"Omit": {
+								"message": "Use Except from type-fest instead.",
+								"use": "Except"
+							}
+						}
+					}
+				},
+				"noTopLevelLiterals": "error",
+				"useArrayLiterals": "off",
+				"useComponentExportOnlyModules": "off",
+				"useConsistentEnumValueType": "error",
+				"useConsistentTestIt": "error",
+				"useConst": {
+					"fix": "safe",
+					"level": "error"
+				},
+				"useDefaultParameterLast": "error",
+				"useDomQuerySelector": "error",
+				"useErrorCause": "error",
+				"useNamedCaptureGroup": "error",
+				"useReduceTypeParameter": "error",
+				"useSpreadOverApply": "error",
+				"useTestHooksInOrder": "error",
+				"useTestHooksOnTop": "error",
+				"useThisInClassMethods": "error",
+				"useUnicodeRegex": "error",
+				"useVarsOnTop": "error"
+			},
+
+			"suspicious": {
+				"noApproximativeNumericConstant": "error",
+				"noArrayIndexKey": "error",
+				"noConditionalExpect": "off",
+				"noConfusingVoidType": "off",
+				"noConstEnum": "off",
+				"noControlCharactersInRegex": "off",
+				"noDrizzleDeleteWithoutWhere": "error",
+				"noDrizzleUpdateWithoutWhere": "error",
+				"noDuplicateEnumValues": "error",
+				"noDuplicateSelectors": "error",
+				"noEmptyBlockStatements": "error",
+				"noEmptyObjectKeys": "error",
+				"noEqualsToNull": "error",
+				"noForIn": "error",
+				"noIdenticalTestTitle": "error",
+				"noJsxLeakedDollar": "error",
+				"noLoopFunc": "error",
+				"noNestedPromises": "error",
+				"noParametersOnlyUsedInRecursion": "error",
+				"noProto": "error",
+				"noReactStringRefs": "error",
+				"noReturnAssign": "error",
+				"noTemplateCurlyInString": "off",
+				// Vite inlines these. They are not process environment variables.
+				"noUndeclaredEnvVars": {
+					"level": "error",
+					"options": {
+						"allowedEnvVars": ["BASE_URL", "DEV", "MODE", "PROD", "SSR"]
+					}
+				},
+				"noUnnecessaryConditions": "off",
+				"noUntrustedLicenses": "error",
+				"useArraySortCompare": "error",
+				// Allowed features are enhancements that browsers without them
+				// ignore. `user-select` sits beside `-webkit-user-select` for Safari.
+				"useBaseline": {
+					"level": "error",
+					"options": {
+						"allowAtRules": ["view-transition"],
+						"allowProperties": ["user-select"],
+						"allowPropertyValues": { "text-wrap": ["pretty"] },
+						"allowSelectors": ["selection", "marker"],
+						"available": "newly"
+					}
+				},
+				"useExpect": "error",
+				"useScopedStyles": "error"
+			}
+		}
+	},
+
+	"markdown": {
+		"analyzeEmbeds": false,
+		"formatter": { "enabled": false }
+	},
+
+	"overrides": [
+		// Languages and formatting.
+		{
+			"formatter": { "enabled": false },
+			"includes": ["**/*.{ts,tsx}"]
+		},
+		{
+			// oxfmt formats biome.jsonc without trailing commas, so Biome must too.
+			"includes": ["**/*.jsonc", "!**/biome.jsonc"],
+			"json": {
+				"formatter": { "trailingCommas": "all" },
+				"parser": { "allowTrailingCommas": true }
 			}
 		},
-
-		{
-			"includes": ["**/.ox*trc.json"],
-			"json": {
-				"formatter": {
-					"enabled": true,
-					"indentStyle": "tab",
-					"indentWidth": 4,
-					"lineWidth": 120,
-					"trailingCommas": "none"
-				},
-				"linter": { "enabled": true },
-				"parser": {
-					"allowComments": true,
-					"allowTrailingCommas": false
-				}
-			}
-		},
-
+		// JSON Files
 		{
 			"includes": [],
 			"json": {
@@ -335,6 +353,59 @@
 					"allowTrailingCommas": false
 				}
 			}
+		},
+
+		{
+			"includes": ["**/*.test.ts"],
+			"linter": {
+				"rules": {
+					"performance": {
+						"useTopLevelRegex": "off"
+					},
+					"style": {
+						"noExcessiveLinesPerFile": "off"
+					}
+				}
+			}
+		},
+		{
+			"assist": {
+				"actions": {
+					"source": {
+						"useSortedKeys": {
+							"level": "on",
+							"options": { "sortOrder": "lexicographic" }
+						}
+					}
+				}
+			},
+			"includes": ["**/*.{json,jsonc}", "!**/tsconfig*.json"]
+		},
+
+		// Scripts and tests.
+		{
+			"includes": ["scripts/**/*.{ts,tsx}"],
+			"linter": {
+				"rules": {
+					"complexity": { "noExcessiveCognitiveComplexity": "off" }
+				}
+			}
+		},
+		{
+			"includes": ["**/tests/**"],
+			"linter": {
+				"rules": {
+					"performance": { "useTopLevelRegex": "off" }
+				}
+			}
+		},
+		{
+			"includes": ["scripts/**/*.{ts,tsx}", ".claude/hooks/**/*.ts"],
+			"linter": {
+				"rules": {
+					"nursery": { "noBunModules": "off" }
+				}
+			}
 		}
 	],
 
@@ -343,5 +414,13 @@
 		"defaultBranch": "main",
 		"enabled": true,
 		"useIgnoreFile": true
+	},
+
+	"yaml": {
+		"formatter": {
+			"bracketSpacing": false,
+			"indentWidth": 2
+		},
+		"linter": { "enabled": true }
 	}
 }

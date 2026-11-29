@@ -51,8 +51,9 @@ catalog = {
 }
 
 [[schemas]]
-path = "https://raw.githubusercontent.com/evilmartians/lefthook/master/schema.json"
-include = ["lefthook.toml", ".lefthook.toml"]
+path = "https://mise.jdx.dev/schema/mise.json"
+include = ["mise*.toml"]
+strict = false
 
 [[schemas]]
 path = "https://raw.githubusercontent.com/rvben/rumdl/main/rumdl.schema.json"

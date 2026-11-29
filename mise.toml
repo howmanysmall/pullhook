@@ -1,29 +1,149 @@
-min_version = "2024.11.0"
+[env]
+_.file = { path = ".env" }
+_.path = ["{{config_root}}/node_modules/.bin", "{{cwd}}/node_modules/.bin"]
+HK_MISE = 1
+
+[settings]
+experimental = true
+auto_install = false
+lockfile = true
+cargo.binstall_native = true
 
 [tools]
-aube = "latest"
-biome = "latest"
-gitleaks = "latest"
-lefthook = "latest"
-node = "25"
+"cargo:cargo-audit" = "latest"
+"cargo:cargo-nextest" = "latest"
+"cargo:cargo-shear" = "latest"
+betterleaks = "latest"
+bun = "latest"
+cargo-deny = "latest"
+# Keep in sync with `cargo-dist-version` in dist-workspace.toml: `dist generate --check` compares against it.
+cargo-dist = "0.31.0"
+hk = { version = "2.14.0", workflow = "release.yml" }
+jactionlint = "latest"
+mr-boxington = { version = "latest", workflow = "release.yml@refs/heads/main" }
+ni = "latest"
+node = "26"
+pinact = "latest"
+pkl = "latest"
+pnpm = "12.24.0"
 rumdl = "latest"
+rust = { version = "1.100.1", components = ["rustfmt", "clippy"], mr_boxington = true }
+shellcheck = "latest"
+shfmt = "latest"
 tombi = "latest"
-rust = "1.93.1"
+typos = "latest"
 
-[env]
-PROJECT_NAME = "{{ config_root | basename }}"
-_.path = ["./node_modules/.bin"]
+[tasks."amend:no-verify"]
+description = "Amends the staged changes, reusing the previous commit message."
+run = "git commit --amend --reuse-message=HEAD --signoff --no-verify"
 
-[tasks]
-audit = "cargo audit"
-build = "cargo build"
-build-release = "cargo build --release"
-deny = "cargo deny check"
-fmt = "cargo fmt --all"
-install = "cargo install --path ."
-lint = "cargo clippy --all-targets -- -D warnings"
-test = "cargo nextest run"
+[tasks."commit:no-verify"]
+description = "Commits the staged changes without running Git hooks."
+usage = """
+arg <message> {
+	help "Git commit message"
+}
+"""
+shell = "sh -o errexit -c"
+run = """
+git commit --signoff --message "${usage_message?}" --no-verify
+"""
 
-bi = "cargo build"
-br = "cargo build --release"
-ti = "cargo nextest run"
+[tasks."dist:check"]
+description = "Checks that the generated release workflow matches dist-workspace.toml."
+run = "dist generate --mode ci --check"
+
+[tasks."rust:build"]
+description = "Builds pullhook."
+run = "cargo build --locked"
+
+[tasks."rust:check"]
+description = "Lints, then tests pullhook."
+depends = ["rust:lint"]
+run = "mise run rust:test"
+
+[tasks."rust:doc"]
+description = "Builds the API docs with warnings denied."
+env = { RUSTDOCFLAGS = "-D warnings" }
+run = "cargo doc --locked --no-deps --document-private-items --all-features"
+
+[tasks."rust:fmt"]
+description = "Formats the Rust sources."
+run = "cargo fmt"
+
+[tasks."rust:gc"]
+description = "Garbage-collects the mbx build cache."
+run = "mbx gc"
+
+[tasks."rust:install"]
+description = "Installs the pullhook binary from this checkout."
+run = "cargo install --locked --path ."
+
+[tasks."rust:lint"]
+description = "Checks formatting, clippy (-D warnings), cargo-deny, cargo-audit, and cargo-shear."
+run = [
+	"cargo fmt -- --check",
+	"cargo clippy --locked --all-targets --all-features -- -D warnings",
+	"cargo deny check",
+	"cargo audit",
+	"cargo shear",
+]
+
+[tasks."rust:release"]
+description = "Builds the pullhook release binary."
+run = "cargo build --locked --release"
+
+[tasks."rust:test"]
+description = "Runs the tests with nextest."
+run = "cargo nextest run --locked --all-targets --no-tests=pass"
+
+[tasks.amend]
+description = "Amends the staged changes, reusing the previous commit message."
+run = "git commit --amend --reuse-message=HEAD --signoff"
+
+[tasks.commit]
+description = "Commits the staged changes."
+usage = """
+arg <message> {
+	help "Git commit message"
+}
+"""
+shell = "sh -o errexit -c"
+run = """
+git commit --signoff --message "${usage_message?}"
+"""
+
+[tasks.hooks]
+description = "Install hk git hooks into this clone (safe to re-run)."
+run = "hk install"
+
+[tasks.lint]
+description = "Runs isentinel-lint (oxlint and ESLint) and Biome over the TypeScript, JSON, YAML, and TOML files."
+run = "node --run lint"
+
+[tasks.lint-configuration]
+description = "View the lint configuration."
+usage = '''
+arg "<type>" {
+	help "What linting configuration do you want to run the inspector for?"
+	choices "eslint" "oxlint"
+}
+'''
+run = '''
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+case "${usage_type?}" in
+	eslint)
+		nlx @eslint/config-inspector
+		;;
+	oxlint)
+		nlx oxlint-config-inspector
+		;;
+esac
+'''
+
+[tasks.type-check]
+description = "Type-checks the TypeScript with tsrs without emitting files."
+run = "node --run type-check"

@@ -8,6 +8,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use rayon::prelude::*;
 use tracing::debug;
 
+use crate::command_env::TaskEnv;
 use crate::error::PullhookError;
 
 /// A runnable invocation.
@@ -78,6 +79,56 @@ pub struct TaskResult {
 	pub error: Option<PullhookError>,
 }
 
+impl TaskResult {
+	/// Human-readable reason a task failed to start, when it did.
+	#[must_use]
+	pub fn spawn_failure(&self) -> Option<String> {
+		match &self.error {
+			Some(PullhookError::CommandIo { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+				Some("program not found".to_owned())
+			}
+			Some(PullhookError::CommandIo { source, .. }) => Some(source.to_string()),
+			_ => None,
+		}
+	}
+}
+
+/// One directory's run: where its commands execute and the `PULLHOOK_*` variables they receive.
+#[derive(Debug, Clone)]
+pub struct Task {
+	/// Working directory.
+	pub cwd: PathBuf,
+	/// Extra environment variables for every invocation.
+	pub env: TaskEnv,
+}
+
+/// Task directories to run, plus matched directories that no longer exist.
+#[derive(Debug, Default)]
+pub struct TaskPlan {
+	/// Existing directories to run in, deduplicated, in first-match order.
+	pub dirs: Vec<PathBuf>,
+	/// Matched directories that were removed by the pull, in first-match order.
+	pub missing: Vec<PathBuf>,
+}
+
+/// Live progress hooks for tasks whose output streams straight to the terminal.
+pub trait StreamObserver {
+	/// A task is about to run its first invocation in `cwd`.
+	fn task_started(&self, cwd: &Path);
+	/// An invocation is about to start.
+	fn invocation_started(&self, command: &str);
+	/// A task finished (successfully or not).
+	fn task_finished(&self, result: &TaskResult);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OutputMode {
+	/// Capture stdout/stderr for ordered, non-interleaved rendering.
+	Capture,
+	/// Let the child write to our stdout/stderr directly.
+	Inherit,
+}
+
 #[derive(Debug)]
 struct InvocationExecution {
 	output: InvocationOutput,
@@ -127,30 +178,69 @@ pub fn parse_command(command: &str) -> Result<Vec<String>, PullhookError> {
 	Ok(parsed)
 }
 
-/// Build task directories from matched file paths.
+/// Plan task directories from matched file paths.
+///
+/// Each directory runs at most once: commands never receive the matched file name, so running the same command
+/// twice in one directory (e.g. `package.json` and `package-lock.json` both changed) would only race with itself.
+/// Directories deleted by the pull are reported separately instead of failing to spawn.
 #[must_use]
-pub fn build_task_dirs(repo_root: &Path, matched_paths: &[PathBuf], once: bool, unique_cwd: bool) -> Vec<PathBuf> {
+pub fn plan_task_dirs(repo_root: &Path, matched_paths: &[PathBuf], once: bool) -> TaskPlan {
 	if once {
-		return vec![repo_root.to_path_buf()];
-	}
-
-	let mut task_dirs = Vec::new();
-	for relative_path in matched_paths {
-		let relative_dir = relative_path.parent().unwrap_or_else(|| Path::new(""));
-		task_dirs.push(repo_root.join(relative_dir));
-	}
-
-	if !unique_cwd {
-		return task_dirs;
+		return TaskPlan {
+			dirs: vec![repo_root.to_path_buf()],
+			missing: Vec::new(),
+		};
 	}
 
 	let mut seen = HashSet::new();
-	task_dirs.into_iter().filter(|path| seen.insert(path.clone())).collect()
+	let mut plan = TaskPlan::default();
+	for relative_path in matched_paths {
+		let relative_dir = relative_path.parent().unwrap_or_else(|| Path::new(""));
+		let dir = repo_root.join(relative_dir);
+		if !seen.insert(dir.clone()) {
+			continue;
+		}
+
+		if dir.is_dir() {
+			plan.dirs.push(dir);
+		} else {
+			plan.missing.push(dir);
+		}
+	}
+	plan
+}
+
+/// Execute tasks one at a time with output going straight to the terminal.
+///
+/// Used when nothing runs in parallel, so long commands (`npm install`) show progress live instead of after exit.
+pub fn run_tasks_streaming(
+	tasks: &[Task],
+	invocations: &[Invocation],
+	shell: bool,
+	observer: &dyn StreamObserver,
+) -> Vec<TaskResult> {
+	tasks
+		.iter()
+		.map(|task| run_task_streaming(task, invocations, shell, observer))
+		.collect()
+}
+
+/// Execute one task with output going straight to the terminal.
+pub fn run_task_streaming(
+	task: &Task,
+	invocations: &[Invocation],
+	shell: bool,
+	observer: &dyn StreamObserver,
+) -> TaskResult {
+	observer.task_started(&task.cwd);
+	let result = run_task_dir_with(task, invocations, shell, OutputMode::Inherit, false, Some(observer));
+	observer.task_finished(&result);
+	result
 }
 
 /// Execute tasks in parallel and return results in task order.
 pub fn run_tasks(
-	tasks: &[PathBuf],
+	tasks: &[Task],
 	invocations: &[Invocation],
 	jobs: usize,
 	shell: bool,
@@ -159,7 +249,7 @@ pub fn run_tasks(
 	if tasks.len() <= 1 || jobs <= 1 {
 		return Ok(tasks
 			.iter()
-			.map(|cwd| run_task_dir(cwd, invocations, shell, debug_enabled))
+			.map(|task| run_task_dir(task, invocations, shell, debug_enabled))
 			.collect());
 	}
 
@@ -171,7 +261,7 @@ pub fn run_tasks(
 	let results = pool.install(|| {
 		tasks
 			.par_iter()
-			.map(|cwd| run_task_dir(cwd, invocations, shell, debug_enabled))
+			.map(|task| run_task_dir(task, invocations, shell, debug_enabled))
 			.collect::<Vec<_>>()
 	});
 
@@ -183,23 +273,44 @@ pub fn run_tasks(
 pub fn relative_cwd_label(cwd: &Path, repo_root: &Path) -> String {
 	cwd.strip_prefix(repo_root)
 		.ok()
-		.and_then(|path| if path.as_os_str().is_empty() { None } else { Some(path) })
+		.filter(|&path| !path.as_os_str().is_empty())
 		.map_or_else(|| ".".to_owned(), |path| path.display().to_string())
 }
 
 /// Execute one task directory with the provided invocations.
+///
+/// Output is captured, except in debug mode where it streams so it lines up with the debug log.
 #[must_use]
-pub fn run_task_dir(cwd: &Path, invocations: &[Invocation], shell: bool, debug_enabled: bool) -> TaskResult {
+pub fn run_task_dir(task: &Task, invocations: &[Invocation], shell: bool, debug_enabled: bool) -> TaskResult {
+	let mode = if debug_enabled {
+		OutputMode::Inherit
+	} else {
+		OutputMode::Capture
+	};
+	run_task_dir_with(task, invocations, shell, mode, debug_enabled, None)
+}
+
+fn run_task_dir_with(
+	task: &Task,
+	invocations: &[Invocation],
+	shell: bool,
+	mode: OutputMode,
+	debug_enabled: bool,
+	observer: Option<&dyn StreamObserver>,
+) -> TaskResult {
 	let mut outputs = Vec::new();
 
 	for invocation in invocations {
-		let InvocationExecution { output, error } = run_invocation(invocation, cwd, shell, debug_enabled);
+		if let Some(observer) = observer {
+			observer.invocation_started(&invocation.display());
+		}
+		let InvocationExecution { output, error } = run_invocation(invocation, task, shell, mode, debug_enabled);
 		let state = output.state;
 		outputs.push(output);
 
 		if let Some(error) = error {
 			return TaskResult {
-				cwd: cwd.to_path_buf(),
+				cwd: task.cwd.clone(),
 				outputs,
 				state,
 				error: Some(error),
@@ -208,70 +319,100 @@ pub fn run_task_dir(cwd: &Path, invocations: &[Invocation], shell: bool, debug_e
 	}
 
 	TaskResult {
-		cwd: cwd.to_path_buf(),
+		cwd: task.cwd.clone(),
 		outputs,
 		state: ResultState::Success,
 		error: None,
 	}
 }
 
-fn run_invocation(invocation: &Invocation, cwd: &Path, shell: bool, debug_enabled: bool) -> InvocationExecution {
-	match invocation {
-		Invocation::Command { raw, argv } => {
-			if shell {
-				run_command_shell(raw, cwd, debug_enabled)
-			} else {
-				run_command_direct(raw, argv, cwd, debug_enabled)
-			}
+fn run_invocation(
+	invocation: &Invocation,
+	task: &Task,
+	shell: bool,
+	mode: OutputMode,
+	debug_enabled: bool,
+) -> InvocationExecution {
+	let command = match invocation {
+		Invocation::Command { raw, .. } if shell => shell_command(raw),
+		Invocation::Command { argv, .. } => {
+			let mut command = program_command(&argv[0]);
+			command.args(&argv[1..]);
+			command
 		}
-		Invocation::Script { script } => run_script(script, cwd, debug_enabled),
-	}
-}
-
-fn run_command_direct(raw: &str, argv: &[String], cwd: &Path, debug_enabled: bool) -> InvocationExecution {
-	let mut command = Command::new(&argv[0]);
-	command.args(&argv[1..]).current_dir(cwd);
-
-	run_process(command, raw, cwd, debug_enabled)
-}
-
-fn run_command_shell(raw: &str, cwd: &Path, debug_enabled: bool) -> InvocationExecution {
-	let mut command = if cfg!(windows) {
-		let mut command = Command::new("cmd");
-		command.arg("/C").arg(raw);
-		command
-	} else {
-		let mut command = Command::new("sh");
-		command.arg("-c").arg(raw);
-		command
+		Invocation::Script { script } => {
+			let mut command = program_command("npm");
+			command.args(["run-script", script]);
+			command
+		}
 	};
 
-	command.current_dir(cwd);
-	run_process(command, raw, cwd, debug_enabled)
+	run_process(command, &invocation.display(), task, mode, debug_enabled)
 }
 
-fn run_script(script: &str, cwd: &Path, debug_enabled: bool) -> InvocationExecution {
-	let mut command = Command::new("npm");
-	command.args(["run-script", script]).current_dir(cwd);
-
-	run_process(command, &format!("npm run-script {script}"), cwd, debug_enabled)
+/// Build a command for `program`, resolving `PATHEXT` shims on Windows.
+///
+/// On Windows, std only appends `.exe` when searching `PATH`, so `npm`, `pnpm`, `yarn` and other `.cmd` shims would
+/// never be found. Resolving the full path first lets std apply its batch-file argument escaping.
+#[cfg(windows)]
+fn program_command(program: &str) -> Command {
+	which::which(program).map_or_else(|_| Command::new(program), Command::new)
 }
 
-fn run_process(command: Command, display_command: &str, cwd: &Path, debug_enabled: bool) -> InvocationExecution {
+#[cfg(not(windows))]
+fn program_command(program: &str) -> Command {
+	Command::new(program)
+}
+
+/// Build a command that runs `raw` through the platform shell.
+///
+/// On Windows this mirrors Node's `shell: true`: `cmd.exe /d /s /c "<raw>"` passed verbatim, because cmd.exe does
+/// not understand the MSVC quoting std applies to ordinary arguments.
+#[cfg(windows)]
+fn shell_command(raw: &str) -> Command {
+	use std::os::windows::process::CommandExt as _;
+
+	let shell = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
+	let mut command = Command::new(shell);
+	command.raw_arg(format!("/d /s /c \"{raw}\""));
+	command
+}
+
+#[cfg(not(windows))]
+fn shell_command(raw: &str) -> Command {
+	let mut command = Command::new("sh");
+	command.arg("-c").arg(raw);
+	command
+}
+
+fn run_process(
+	mut command: Command,
+	display_command: &str,
+	task: &Task,
+	mode: OutputMode,
+	debug_enabled: bool,
+) -> InvocationExecution {
+	let cwd = task.cwd.as_path();
+	// Children never read our stdin: hooks like post-rewrite feed git data there, and prompts would hang.
+	command
+		.current_dir(cwd)
+		.stdin(Stdio::null())
+		.envs(task.env.iter().map(|(name, value)| (name, value)));
 	if debug_enabled {
-		return run_streaming_process(command, display_command, cwd);
+		debug!(
+			command = display_command,
+			cwd = %cwd.display(),
+			"running invocation"
+		);
 	}
 
-	run_captured_process(command, display_command, cwd)
+	match mode {
+		OutputMode::Inherit => run_inherited_process(command, display_command, cwd),
+		OutputMode::Capture => run_captured_process(command, display_command, cwd),
+	}
 }
 
-fn run_streaming_process(mut command: Command, display_command: &str, cwd: &Path) -> InvocationExecution {
-	debug!(
-		command = display_command,
-		cwd = %cwd.display(),
-		"running invocation"
-	);
-
+fn run_inherited_process(mut command: Command, display_command: &str, cwd: &Path) -> InvocationExecution {
 	let status = match command.stdout(Stdio::inherit()).stderr(Stdio::inherit()).status() {
 		Ok(status) => status,
 		Err(source) => return spawn_error(display_command, cwd, source),
@@ -407,5 +548,80 @@ fn normalize_failure_details(stdout: &str, stderr: &str, fallback: &str) -> Stri
 		}
 	} else {
 		stderr.trim().to_owned()
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use std::fs;
+	use std::path::PathBuf;
+
+	use tempfile::tempdir;
+
+	use super::{Invocation, ResultState, Task, parse_command, plan_task_dirs, run_task_dir};
+
+	#[test]
+	fn plan_runs_each_directory_once_in_first_match_order() {
+		let root = tempdir().expect("tempdir");
+		fs::create_dir_all(root.path().join("packages/a")).expect("create package dir");
+		let matched = [
+			PathBuf::from("package.json"),
+			PathBuf::from("packages/a/package.json"),
+			PathBuf::from("package-lock.json"),
+			PathBuf::from("packages/a/package-lock.json"),
+		];
+
+		let plan = plan_task_dirs(root.path(), &matched, false);
+
+		assert_eq!(
+			plan.dirs,
+			vec![root.path().to_path_buf(), root.path().join("packages/a")]
+		);
+		assert_eq!(plan.missing, Vec::<PathBuf>::new());
+	}
+
+	#[test]
+	fn plan_reports_directories_removed_by_the_pull() {
+		let root = tempdir().expect("tempdir");
+		fs::create_dir_all(root.path().join("packages/a")).expect("create package dir");
+		let matched = [
+			PathBuf::from("packages/a/package-lock.json"),
+			PathBuf::from("packages/b/package-lock.json"),
+		];
+
+		let plan = plan_task_dirs(root.path(), &matched, false);
+
+		assert_eq!(plan.dirs, vec![root.path().join("packages/a")]);
+		assert_eq!(plan.missing, vec![root.path().join("packages/b")]);
+	}
+
+	#[test]
+	fn once_always_runs_at_repo_root() {
+		let root = tempdir().expect("tempdir");
+		let matched = [PathBuf::from("packages/gone/package-lock.json")];
+
+		let plan = plan_task_dirs(root.path(), &matched, true);
+
+		assert_eq!(plan.dirs, vec![root.path().to_path_buf()]);
+		assert_eq!(plan.missing, Vec::<PathBuf>::new());
+	}
+
+	#[test]
+	fn missing_program_reports_program_not_found() {
+		let root = tempdir().expect("tempdir");
+		let raw = "pullhook-definitely-missing-program --flag";
+		let invocation = Invocation::Command {
+			raw: raw.to_owned(),
+			argv: parse_command(raw).expect("parse command"),
+		};
+
+		let task = Task {
+			cwd: root.path().to_path_buf(),
+			env: Vec::new(),
+		};
+		let result = run_task_dir(&task, &[invocation], false, false);
+
+		assert_eq!(result.state, ResultState::SpawnError);
+		assert_eq!(result.spawn_failure().as_deref(), Some("program not found"));
 	}
 }

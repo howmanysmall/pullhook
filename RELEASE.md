@@ -19,7 +19,7 @@ The script handles **everything**:
 - ✅ Checks you're on `main`
 - ✅ Checks the working tree is clean
 - ✅ Asks for confirmation with current → target version
-- ✅ Runs all quality checks (`./scripts/pre-commit.sh`)
+- ✅ Runs all quality checks (`./scripts/pre-release.sh`: `hk check --all`, the tests, and `mise run dist:check`)
 - ✅ Bumps version, commits, tags, and pushes
 - ✅ Prints a link to monitor CI artifact builds
 
@@ -48,7 +48,7 @@ cargo release patch --execute
 
 Whether you use the script or run `cargo-release` directly, the release process automatically:
 
-1. ✅ Runs `./scripts/pre-commit.sh` (all quality checks)
+1. ✅ Runs `./scripts/pre-release.sh` (all quality checks)
 2. ✅ Updates version in `Cargo.toml`
 3. ✅ Verifies the build
 4. ✅ Commits changes with message: `chore: release {{version}}`
@@ -111,7 +111,7 @@ git push --atomic origin main vX.Y.Z
 
 ### Release fails on checks
 
-If `./scripts/pre-commit.sh` fails, fix the issues and re-run the release.
+If `./scripts/pre-release.sh` fails, fix the issues (`hk fix --all` handles formatting) and re-run the release.
 
 ### Already published version
 

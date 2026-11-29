@@ -5,53 +5,24 @@ You are an expert at working with Rust CLI tools and have been onboarded to the 
 ## Project Overview
 
 **`pullhook`** is a Rust CLI tool (binary: `pullhook`) that runs commands when files change after `git pull`.
-It is a drop-in compatible replacement for the npm package `git-pull-run`, with bounded concurrency,
-resilient diff base fallback, and safer command execution.
+It is a drop-in replacement for the npm package `git-pull-run` (legacy top-level flags), plus a config mode
+(`pullhook run` with `pullhook.json`/`.jsonc`/`.yaml`/`.toml`).
 
 ## Development Commands
 
-### Build
+Every tool is pinned in `mise.toml` (Rust included; there is no `rust-toolchain.toml`). Setup:
+`mise install && pnpm install && mise run hooks`.
 
 ```bash
-cargo build
-cargo build --release
-cargo install --path .
-```
-
-### Test
-
-```bash
-cargo nextest run
-cargo nextest run -E 'test(test_name)'
-cargo nextest run --no-tests=pass
-```
-
-### Lint and Quality (Run Before Pushing)
-
-```bash
-cargo fmt --all --check
-cargo clippy --all-targets -- -D warnings
-cargo audit
-cargo deny check
-cargo shear
-```
-
-### Lint and Quality (Always Run Before Finishing a Task)
-
-```bash
-bash ./scripts/pre-commit.sh
-```
-
-### Benchmarks
-
-```bash
-cargo bench
-```
-
-### JS Tooling (Formatting and Commit Lint Support)
-
-```bash
-aube install
+mise run rust:build                     # cargo build --locked
+mise run rust:test                      # nextest
+cargo nextest run -E 'test(name)'       # one test
+mise run rust:lint                      # rustfmt, clippy -D warnings, cargo-deny, cargo-audit, cargo-shear
+mise run rust:doc                       # rustdoc with -D warnings
+mise run dist:check                     # generated release workflow matches dist-workspace.toml
+mise run lint                           # isentinel-lint and Biome over the TypeScript, JSON, YAML, and TOML
+hk fix --all && hk check --all          # every hook fixer, then every check; ALWAYS run before finishing a task
+cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings   # Windows-only code paths
 ```
 
 ## Architecture
@@ -59,160 +30,215 @@ aube install
 ### End-to-End Data Flow
 
 ```text
-CLI parse -> validate -> (--install? detect PM) -> git repo root
-  -> resolve diff base -> get changed files -> compile glob pattern
-  -> match files -> build task list -> run_parallel (rayon) -> report results
+CLI parse (cli.rs) -> commands::<command> -> GitRepo::discover (git.rs) -> --hook check (hook.rs)
+  -> resolve diff base -> changed files -> match globs (matcher.rs / config.rs)
+  -> plan task dirs (runner.rs) -> run: stream live (sequential) or capture (parallel, rayon)
+  -> render text (output.rs) or JSON (commands/*, json_error.rs)
 ```
 
 ### Module Responsibilities (`src/`)
 
-- **`main.rs`** - Entry point. Sets up tracing and signal handling (`ctrlc`), validates arguments, and orchestrates the
-  full flow.
-- **`cli.rs`** - `clap` derive-based CLI parsing and validation. `--install` implies `--once` and conflicts with `--pattern`/`--command`.
-- **`git.rs`** - Git operations: repo root discovery, changed files (`diff --name-only`), and diff base resolution.
-- **`matcher.rs`** - Glob matching via `globset` with a shim for bash extglob syntax.
-- **`pm.rs`** - Package manager detection using lock files first, then config files, with ambiguity checks.
-- **`runner.rs`** - Bounded parallel command execution with rayon, shell-word parsing, and optional `--shell` via `sh -c`.
-- **`error.rs`** - Domain error types via `thiserror`; `anyhow::Result` is only used at the top level.
+- **`main.rs`** - Parses the CLI, dispatches to `commands`, prints `error: {error:#}` and exits 1, and sets up
+  tracing (stderr only).
 
-### Diff Base Resolution Chain
+- **`cli.rs`** - `clap` derive definitions. `--install` implies `--once` and conflicts with `--pattern`/`--command`.
 
-1. Explicit `--base` flag
-2. `HEAD@{1}` (reflog)
-3. `ORIG_HEAD` (merge/pull)
-4. `HEAD~1` (fallback for shallow clones)
+- **`commands/`** - One module per command:
+  - `legacy` (top-level flags)
+  - `run` (`run` and `explain`, which share config evaluation)
+  - `validate`, `doctor`, `show_config` (`config`), `rules`, `init`
+  - `generated` (`schema`/`completion`, with `--check`)
 
-### Pattern and Matching Notes
+  Shared helpers live in `commands/mod.rs`.
 
-Supported extglob forms:
+- **`json_error.rs`** - Maps errors to JSON documents with stable `code` values and `details`.
 
-- `+(a|b)` - one or more
-- `*(a|b)` - zero or more
-- `?(a|b)` - zero or one
-- `@(a|b)` - exactly one
-- `!(a|b)` - none of
+- **`config.rs`** - Config discovery, parsing (`serde_json`, `jsonc-parser`, `serde-saphyr`, `toml`),
+  validation, rule evaluation, `failText` templates, the starter configs, and the JSON Schema.
 
-Nested extglobs are not supported and should error. Extglobs are expanded into separate `GlobMatcher` instances.
+- **`git.rs`** - Repository discovery, diff-base resolution, and changed files via `gix` (no git CLI).
 
-### Package Manager Detection Notes
+- **`hook.rs`** - `--hook post-merge|post-rewrite`: skips runs where the hook brought in no commits (amends, squash
+  merges), judged from the newest HEAD reflog entry and `SQUASH_MSG`, not git's hook arguments.
 
-Two-phase detection in `pm.rs`:
+- **`command_env.rs`** - The `PULLHOOK_*` variables every command gets, with the changed and matched file lists
+  written to a temp dir that lives until the run ends.
 
-1. Check lock files first and error on ambiguity.
-2. Fall back to config files and default to npm when needed.
+- **`matcher.rs`** - `globset` matching with an extglob shim, leading-`!` negation, and leading-`./` stripping.
 
-### Parallel Execution Notes
+- **`pm.rs`** - Package-manager detection for `--install` and config `install: true` rules.
 
-- Uses `rayon::ThreadPoolBuilder` with default jobs `min(CPUs, 8)`.
-- Uses an `AtomicBool` shutdown flag checked before each task.
-- Captures output per task to avoid interleaving.
-- Returns results in task order (not completion order).
+- **`runner.rs`** - Task planning, command spawning, and parallel execution.
+
+- **`output.rs`** - Text rendering (plain/compact/styled).
+
+- **`stdio.rs`** - The `out!`/`outln!`/`err!`/`errln!` macros.
+
+- **`error.rs`** - `PullhookError` (`thiserror`) and `chain_message`.
+
+### Diff Base Resolution (`git.rs`)
+
+1. An explicit `--base` is used as-is.
+2. Otherwise the first usable candidate of `HEAD@{1}`, `ORIG_HEAD`, `HEAD~1` is used.
+   - Only when the newest HEAD reflog entry is a rebase `… (finish): …`, a candidate equal to HEAD is skipped, so
+     `ORIG_HEAD` (the pre-rebase tip) wins. Other same-commit moves (`checkout -b`, `stash`, `reset --hard HEAD`)
+     keep `HEAD@{1}` and its empty diff; skipping there would re-run commands for an old pull.
+   - A candidate whose objects can't be read (a shallow clone) is skipped too.
+3. Changed files come from a tree-to-tree diff with porcelain semantics: renames report the new path, and deleted
+   files are included.
+
+### Execution (`runner.rs`)
+
+- `plan_task_dirs` puts each directory in the plan once, in first-match order. Directories that no longer exist
+  go to `TaskPlan::missing` and are reported as skipped.
+- `run_tasks` (rayon, default jobs `min(CPUs, 8)`) captures output per task and returns results in task order.
+  `run_tasks_streaming`/`run_task_streaming` run sequentially with inherited stdio and a `StreamObserver` for live
+  labels.
+- Callers stream only when `legacy::should_stream` holds: not debug, and one task or `--jobs 1`. `--json` and
+  config `--quiet` always capture.
+- Child stdin is always null.
+- Every `runner::Task` carries its `PULLHOOK_*` env (`command_env.rs`), applied in `run_process`. Keep the
+  `CommandEnv` alive until the tasks finish: dropping it deletes the file lists.
+- On Windows, argv[0] is resolved with `which` (`.cmd` shims), and `--shell` uses `cmd.exe /d /s /c "<raw>"`
+  through `raw_arg`.
+
+### Package Manager Detection (`pm.rs`)
+
+1. A supported manager declared in `package.json` wins: `devEngines.packageManager` (an object, or the first
+   supported entry of an array), then the `packageManager` field.
+2. Otherwise lock files decide; two different managers' lock files are ambiguous, which is an error.
+3. Otherwise config files decide (`deno.json(c)` means deno, `package.json` means npm).
+
+Callers check `any_install_pattern()` before reporting a detection error. If no install-related file changed,
+`--install` (and a config `install` rule) does nothing instead of failing.
+
+### Patterns (`matcher.rs`)
+
+- Extglobs `+(..)`, `*(..)`, `?(..)`, `@(..)` and `!(..)` are expanded into separate `GlobMatcher`s. Nested
+  extglobs are an error, and expansion is capped at 256 patterns.
+- A leading `!` (not `!(`) negates a single pattern, and a leading `./` is ignored, as in picomatch.
+- In config `changed` lists, `config::split_negated_changed` moves `!` entries to `exclude`, as in lint-staged. A
+  list of only `!` entries gets an implicit `**` include. Without that, OR-ing a negated entry would match almost
+  every file.
 
 ## Conventions
 
-### Error Handling
+### Output
 
-- Prefer typed errors in `error.rs` using `thiserror`.
-- Use `anyhow::Result` only at the top level (`main`).
+- Never use `println!`/`eprintln!`. Use `outln!`/`errln!` (and `out!`/`err!`) from `stdio.rs`, which stop
+  writing to a closed pipe instead of panicking.
+- `--json` prints exactly one document on stdout. Tracing goes to stderr.
 
-### Linting and Safety
+### Errors
 
-- `clippy::all`, `clippy::pedantic`, and `clippy::nursery` are enabled as warnings.
-- `unsafe_code` is forbidden.
+- Domain errors are typed in `error.rs`. `anyhow` is used in `commands/` and `main`.
+- A variant with a `#[source]` must not repeat `{source}` in its message: `{:#}` and JSON `details` walk the chain.
+  Use `error::chain_message` wherever a `PullhookError` is shown without anyhow.
+
+### Lints and Visibility
+
+- `clippy::all`, `pedantic` and `nursery` are warnings, and CI denies warnings.
+- `unsafe_code` is forbidden. `missing_docs` warns.
+- Use bare `pub` for items that cross modules and `pub(super)` inside `commands/`. `redundant_pub_crate` rejects
+  `pub(crate)` in this binary crate.
+
+### Tests
+
+- Integration tests are black-box (`assert_cmd`) in `tests/integration.rs`, `tests/output_debug.rs` and
+  `tests/output_non_debug.rs`. The output contract lives in `tests/output/contract.md`.
+- Unit tests sit next to the code: `git.rs` builds real repositories (including a rebase pull), and `config.rs`
+  loads one config written in all four formats.
+- Assert behavior, not implementation details.
 
 ### Formatting
 
-- Rust formatting is configured in `rustfmt.toml` (hard tabs, 120 width, 2024 formatting rules).
-- JSON/JSONC formatting uses Biome.
-- TOML formatting uses `tombi`.
-- Markdown formatting uses `rumdl`.
+- Rust: `rustfmt.toml` (hard tabs, 120 columns, 2024 style).
+- TypeScript, JSON, YAML, and TOML: isentinel-lint (`@isentinel/eslint-config`: oxlint, ESLint, and oxfmt through
+  lint rules) plus Biome. The rules live in the `tools/lint-configurations` workspace package; `eslint.config.ts` and
+  `oxlint.config.ts` only call it. `node --run lint` (or `mise run lint`) runs both, `node --run type-check` runs
+  tsrs. Every JS tool version is in a `pnpm-workspace.yaml` catalog.
+- Rust TOML: `tombi`. Markdown: `rumdl`. Shell: `shfmt -i 4` and shellcheck. Workflows: jactionlint
+  (`.github/jactionlint.yaml`) and pinact.
+- `schema.json` is generated (`pullhook schema --output schema.json`) and excluded from hk.
+  `schema --check` compares JSON values anyway.
 
-### Toolchain and Build Performance
+### Toolchain
 
-- Rust is pinned to `1.93.1` via `rust-toolchain.toml` (edition 2021).
-- `sccache` is configured as the rustc wrapper in `.cargo/config.toml`.
-- Incremental compilation is disabled (sccache is the primary cache strategy).
-- No custom linker is configured by default.
+- Rust 1.100.1 is pinned in `mise.toml` (with rustfmt and clippy), and cargo is routed through `mr-boxington`'s
+  build cache (`mr_boxington = true`). CI sets `MBX_DISABLE=1` and restores `target/` with `Swatinem/rust-cache`.
+  Edition 2024.
+- `.cargo/config.toml` links the Windows MSVC build with a static CRT.
+- Profiles live in `Cargo.toml`. Release uses thin LTO, one codegen unit, strip, and `panic = "abort"`.
+- `clippy.toml` allows `unwrap`/`expect`/`panic`/`print` in tests. `Cargo.toml` denies them elsewhere.
+- `.config/nextest.toml` defines the `ci` profile (no fail-fast) that CI selects with `NEXTEST_PROFILE=ci`.
 
-### Commit Style
+### Commits
 
-- Conventional commits are enforced by commitlint.
+- Conventional commits, enforced by commitlint.
 
-## Git Hooks (Lefthook)
+## Git Hooks (`hk.pkl`)
 
-Pre-commit hooks run in parallel:
+[hk](https://hk.jdx.dev) 2.14.0. `mise run hooks` (`hk install`) registers git config hooks that run
+`mise x -- hk run <hook>` (`HK_MISE=1`); `HK=0` skips them.
 
-- `bun x --bun lint-staged`
-- `gitleaks`
-- `cargo clippy --all-targets -- -D warnings`
-- `cargo audit`
-- `cargo deny check`
-- `cargo shear`
+- **pre-commit** (`steps = fileChecks`, which also backs `hk check`/`hk fix`): fixes and checks the staged files.
+  - File hygiene.
+  - Rust: cargo-fmt, then cargo-clippy, cargo-deny, cargo-audit and cargo-shear.
+  - type-check (tsrs), then isentinel-lint; biome.
+  - tombi for the Rust TOML, shfmt, shellcheck, jactionlint, pinact, rumdl and pkl-format.
+- **pre-push:** the same checks without fixing, plus `cargo nextest` and a betterleaks scan of the pushed commits
+  (`scripts/betterleaks-pre-push.ts`, run with bun, config in `.betterleaks.toml`).
+- **commit-msg:** commitlint.
+- **post-merge, and post-rewrite after a rebase:** `pnpm install`. hk does not pass post-rewrite's
+  `rebase`/`amend` argument to steps, so the step checks for a rebase `(finish)` reflog entry.
 
-Pre-push hook:
+## CI (`.github/workflows/ci.yaml`)
 
-- `cargo nextest run --no-tests=pass`
+Jobs set up through `.github/actions/setup-rust` (mise-action plus rust-cache), with actions pinned to commit SHAs
+(jactionlint and pinact enforce this). Each one runs the same `mise run` task you run locally:
 
-## CI
+- `rust-lint`: `mise run rust:lint`
+- `rust-test`: clippy and nextest on Linux and macOS, and clippy on Windows, because the integration tests drive `sh`
+- `rust-doc`: `mise run rust:doc`
+- `dist`: `mise run dist:check`, with cargo-dist pinned in `mise.toml`
+- `secrets`: betterleaks over the full history
 
-Required checks in `.github/workflows/ci.yaml`:
-
-- `fmt`
-- `clippy`
-- `nextest`
-- `audit`
-- `deny`
-- `shear`
-- `gitleaks`
-- `docs`
-
-Informational (PR-only, non-blocking):
-
-- `cargo-bloat` binary size report
-- `cargo-zigbuild` cross-compile smoke tests
+`.github/workflows/release.yml` is generated by cargo-dist. Never edit it by hand; hk excludes it.
 
 ## Key Dependencies
 
-- `clap` - CLI parsing with derive macros
-- `globset` - glob matching
-- `rayon` - parallel execution
-- `shell-words` - command parsing
-- `tracing` / `tracing-subscriber` - logging
-- `ctrlc` - signal handling
-- `thiserror` - typed domain errors
-- `anyhow` - top-level error handling
+- `clap`/`clap_complete`: the CLI and shell completions
+- `gix` (`default-features = false`; `basic`, `max-performance`, `sha1`): git without the git CLI
+- `globset`: globs
+- `rayon`: parallel execution
+- `shell-words`: command parsing
+- `which` (Windows only): `PATHEXT` program lookup
+- `serde`, `serde_json`, `jsonc-parser`, `serde-saphyr`, `toml`: config parsing and JSON output
+- `thiserror`/`anyhow`: errors
+- `tracing`/`tracing-subscriber`: debug logging
 
 ## Important Configuration Files
 
 | File | Purpose |
 | --- | --- |
-| `rust-toolchain.toml` | Pin Rust version |
-| `rustfmt.toml` | Rust formatting rules |
-| `.cargo/config.toml` | Build optimizations and linker config |
-| `deny.toml` | Dependency license/advisory policy |
-| `lefthook.yaml` | Git hook configuration |
+| `mise.toml` / `mise.lock` | Every tool version, Rust included, and the `rust:*`, `lint`, and `hooks` tasks |
+| `hk.pkl` | Git hooks and `hk check`/`hk fix` |
+| `rustfmt.toml`, `clippy.toml` | Rust formatting and test-only clippy allowances |
+| `.cargo/config.toml` | Static CRT for the Windows MSVC target |
+| `.config/nextest.toml` | nextest `ci` profile |
+| `deny.toml` | Dependency license/advisory policy for the shipped targets |
+| `.betterleaks.toml`, `_typos.toml` | Secret scanning and spelling |
+| `.github/jactionlint.yaml` | Workflow lint profile |
+| `package.json`, `pnpm-workspace.yaml` | JS tooling: pnpm (`devEngines`), catalogs, and the `tools/*` workspace |
+| `eslint.config.ts`, `oxlint.config.ts`, `tools/` | isentinel-lint configuration |
+| `biome.jsonc`, `.oxfmtrc.json` | Biome and oxfmt settings |
 | `dist-workspace.toml` | `cargo-dist` release configuration |
+| `schema.json` | Generated config JSON Schema |
 
 ## Release
 
-Releases are managed by `cargo-release` for versioning and `cargo-dist` for distribution.
-See [RELEASE.md](./RELEASE.md) for release workflow details.
+`cargo-release` handles versioning and `cargo-dist` handles distribution; see [RELEASE.md](./RELEASE.md). Update
+`CHANGELOG.md`, then run `cargo release <major|minor|patch>`.
 
-Install `cargo-release` to automate releases:
-
-```bash
-cargo install cargo-release
-```
-
-Run a release:
-
-```bash
-# Update CHANGELOG.md first, then:
-cargo release 0.2.0
-# or cargo release minor
-```
-
-Artifacts are published to GitHub Releases, Homebrew (`howmanysmall/pullhook`), npm (`@pobammer/pullhook`),
-and shell/powershell installers.
-
-Supported targets include `aarch64` and `x86_64` for macOS, Linux, and Windows.
+Artifacts go to GitHub Releases, Homebrew (`howmanysmall/pullhook`), and shell/PowerShell installers, for `aarch64`
+and `x86_64` on macOS, Linux and Windows.

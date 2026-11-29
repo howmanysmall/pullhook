@@ -4,26 +4,71 @@
 .DS_Store
 
 .agents/skills/astro
-.agents/skills/aube-package-manager
-.agents/skills/frontend-design/
-.agents/skills/llm-council
-.agents/skills/markdown-url
-.agents/skills/parallel-task
-.agents/skills/parallel-task-spark
-.agents/skills/plan-harder
-.agents/skills/planner
+.agents/skills/frontend-design
 .agents/skills/rust-best-practices
-.agents/skills/super-swarm-spark
-.agents/skills/swarm-planner
-.agents/skills/tdd-test-writer
 
 /opensrc/
+
+# Local Claude Code state (machine-specific symlinks, settings, worktrees)
+/.claude/
 
 *.o
 *.d
 *.rlib
 .rustfmt_errors.txt
-.lefthook/
 
 # opensrc - source code for packages
 opensrc/
+.eslintcache*
+
+# JS tooling
+node_modules/
+*.tsbuildinfo
+
+# mise's npm-tool install locks
+/.mise/
+.agents/skills/ask-matt
+.agents/skills/chief-of-staff
+.agents/skills/code-review
+.agents/skills/codebase-design
+.agents/skills/diagnosing-bugs
+.agents/skills/domain-modeling
+.agents/skills/grill-me
+.agents/skills/grill-with-docs
+.agents/skills/grilling
+.agents/skills/handoff
+.agents/skills/implement
+.agents/skills/implement-spec
+.agents/skills/improve-codebase-architecture
+.agents/skills/pr
+.agents/skills/prototype
+.agents/skills/research
+.agents/skills/retro
+.agents/skills/setup-matt-pocock-skills
+.agents/skills/tdd
+.agents/skills/teach
+.agents/skills/to-questionnaire
+.agents/skills/to-spec
+.agents/skills/to-tickets
+.agents/skills/triage
+.agents/skills/wait-what
+.agents/skills/wayfinder
+.agents/skills/wizard
+.agents/skills/writing-for-agents
+.agents/skills/animate
+.agents/skills/animation-performance
+.agents/skills/animation-vocabulary
+.agents/skills/apple-design
+.agents/skills/ask-emil
+.agents/skills/break-ui
+.agents/skills/choreograph
+.agents/skills/emil-design-eng
+.agents/skills/find-animation-opportunities
+.agents/skills/gestures
+.agents/skills/improve-animations
+.agents/skills/learn-taste
+.agents/skills/mobile-native
+.agents/skills/pick-ui-library
+.agents/skills/remove-animations
+.agents/skills/review-animations
+.agents/skills/write-swift

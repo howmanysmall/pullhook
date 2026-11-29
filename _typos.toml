@@ -1,0 +1,16 @@
+# Mirrors the global `exclude` list in hk.pkl, so a bare `typos` run matches the hook.
+[files]
+extend-exclude = [
+	"node_modules",
+	"target",
+	".claude",
+	".agents/skills",
+	"**/*-lock.json",
+	"**/*-lock.yaml",
+	"mise.lock",
+	".github/workflows/release.yml",
+]
+
+[default.extend-words]
+inferrable = "inferrable"
+unparseable = "unparseable"

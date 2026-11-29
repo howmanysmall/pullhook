@@ -66,21 +66,26 @@ impl ExpandedPatterns {
 	}
 }
 
+/// Upper bound on globs produced by extglob expansion; each group multiplies the count.
+const MAX_EXPANDED_PATTERNS: usize = 256;
+
 /// Compiled pattern matcher.
 #[derive(Debug, Clone)]
 pub struct Matcher {
 	includes: Vec<GlobMatcher>,
 	excludes: Vec<GlobMatcher>,
+	negated: bool,
 }
 
 impl Matcher {
-	/// Returns true when any matcher accepts `path`.
+	/// Returns true when the pattern accepts `path` (or rejects it, for a `!`-negated pattern).
 	#[must_use]
 	pub fn is_match(&self, path: &Path) -> bool {
 		let normalized = normalize_path(path);
 		let path = normalized.as_ref();
-		self.includes.iter().any(|matcher| matcher.is_match(path))
-			&& !self.excludes.iter().any(|matcher| matcher.is_match(path))
+		let matched = self.includes.iter().any(|matcher| matcher.is_match(path))
+			&& !self.excludes.iter().any(|matcher| matcher.is_match(path));
+		matched != self.negated
 	}
 }
 
@@ -109,12 +114,51 @@ fn compile_patterns(patterns: Vec<String>, original: &str) -> Result<Vec<GlobMat
 /// - `!(a|b)` matches the surrounding wildcard shape, excluding listed options.
 ///
 /// Nested groups are rejected so the expansion stays predictable.
+///
+/// Like picomatch (which `git-pull-run` uses), a leading `!` that does not start an extglob negates the whole
+/// pattern, and a leading `./` is ignored because changed paths are always repo-relative.
 pub fn compile(pattern: &str) -> Result<Matcher, PullhookError> {
-	let expanded = expand_extglob_groups(pattern)?;
+	let (negated, body) = split_negation(pattern);
+	let body = strip_current_dir_prefix(body);
+	let expanded = expand_extglob_groups(body)?;
 	let includes = compile_patterns(expanded.includes, pattern)?;
 	let excludes = compile_patterns(expanded.excludes, pattern)?;
 
-	Ok(Matcher { includes, excludes })
+	Ok(Matcher {
+		includes,
+		excludes,
+		negated,
+	})
+}
+
+fn split_negation(pattern: &str) -> (bool, &str) {
+	let mut negated = false;
+	let mut rest = pattern;
+	while let Some(stripped) = rest.strip_prefix('!') {
+		if stripped.starts_with('(') {
+			break;
+		}
+		negated = !negated;
+		rest = stripped;
+	}
+	(negated, rest)
+}
+
+fn strip_current_dir_prefix(mut pattern: &str) -> &str {
+	while let Some(stripped) = pattern.strip_prefix("./") {
+		pattern = stripped;
+	}
+	pattern
+}
+
+fn ensure_expansion_bounded(pattern: &str, expanded: &ExpandedPatterns) -> Result<(), PullhookError> {
+	if expanded.includes.len() + expanded.excludes.len() > MAX_EXPANDED_PATTERNS {
+		return Err(PullhookError::Pattern {
+			pattern: pattern.to_owned(),
+			reason: format!("extglob expands to too many patterns (limit {MAX_EXPANDED_PATTERNS})"),
+		});
+	}
+	Ok(())
 }
 
 fn expand_extglob_groups(pattern: &str) -> Result<ExpandedPatterns, PullhookError> {
@@ -158,6 +202,7 @@ fn expand_required_extglob(
 	let mut expanded = ExpandedPatterns::default();
 	for option in options {
 		expanded.extend(expand_option(pattern, prefix, option, suffix)?);
+		ensure_expansion_bounded(pattern, &expanded)?;
 	}
 	Ok(expanded)
 }
@@ -171,6 +216,7 @@ fn expand_optional_extglob(
 	let mut expanded = expand_extglob_groups(&format!("{prefix}{suffix}"))?;
 	for option in options {
 		expanded.extend(expand_option(pattern, prefix, option, suffix)?);
+		ensure_expansion_bounded(pattern, &expanded)?;
 	}
 	Ok(expanded)
 }
@@ -186,6 +232,7 @@ fn expand_negated_extglob(
 		let option_patterns = expand_option(pattern, prefix, option, suffix)?;
 		expanded.excludes.extend(option_patterns.includes);
 		expanded.excludes.extend(option_patterns.excludes);
+		ensure_expansion_bounded(pattern, &expanded)?;
 	}
 	Ok(expanded)
 }
@@ -257,7 +304,7 @@ fn split_unescaped(value: &str, separator: char) -> Vec<&str> {
 	parts
 }
 
-fn is_escaped(value: &str, index: usize) -> bool {
+const fn is_escaped(value: &str, index: usize) -> bool {
 	if index == 0 {
 		return false;
 	}
@@ -376,6 +423,43 @@ mod tests {
 		let error = compile("+(a|b").expect_err("unclosed extglob should fail");
 		let message = error.to_string();
 		assert!(message.contains("missing a closing `)`"));
+	}
+
+	#[test]
+	fn leading_bang_negates_whole_pattern() {
+		let matcher = compile("!package.json").expect("pattern compiles");
+		assert!(matcher.is_match(Path::new("yarn.lock")));
+		assert!(matcher.is_match(Path::new("packages/a/package.json")));
+		assert!(!matcher.is_match(Path::new("package.json")));
+	}
+
+	#[test]
+	fn leading_bang_negates_extglob_pattern() {
+		let matcher = compile("!*.+(lock|lockb)").expect("pattern compiles");
+		assert!(matcher.is_match(Path::new("package.json")));
+		assert!(!matcher.is_match(Path::new("bun.lockb")));
+		assert!(!matcher.is_match(Path::new("yarn.lock")));
+	}
+
+	#[test]
+	fn leading_dot_slash_is_ignored() {
+		let matcher = compile("./package.json").expect("pattern compiles");
+		assert!(matcher.is_match(Path::new("package.json")));
+
+		let matcher = compile("./src/**/*.rs").expect("pattern compiles");
+		assert!(matcher.is_match(Path::new("src/main.rs")));
+		assert!(!matcher.is_match(Path::new("tests/main.rs")));
+	}
+
+	#[test]
+	fn runaway_extglob_expansion_is_rejected() {
+		let pattern = "?(a|b)".repeat(12);
+		let started = std::time::Instant::now();
+
+		let error = compile(&pattern).expect_err("expansion should be capped");
+
+		assert!(error.to_string().contains("too many"), "{error}");
+		assert!(started.elapsed() < std::time::Duration::from_secs(1));
 	}
 
 	#[test]

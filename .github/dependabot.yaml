@@ -1,0 +1,58 @@
+version: 2
+
+updates:
+  # Cargo dependencies
+  - directory: /
+    groups:
+      rust-dependencies:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    labels:
+      - dependencies
+      - rust
+    open-pull-requests-limit: 10
+    package-ecosystem: cargo
+    schedule:
+      day: monday
+      interval: weekly
+      time: "09:00"
+
+  # GitHub Actions
+  - directory: /
+    exclude-paths:
+      - .github/workflows/release.yml
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    labels:
+      - dependencies
+      - github-actions
+    open-pull-requests-limit: 5
+    package-ecosystem: github-actions
+    schedule:
+      day: monday
+      interval: weekly
+      time: "09:00"
+
+  # npm dependencies (for dev tooling)
+  - directory: /
+    groups:
+      npm-dependencies:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    labels:
+      - dependencies
+      - javascript
+    open-pull-requests-limit: 10
+    package-ecosystem: npm
+    schedule:
+      day: monday
+      interval: weekly
+      time: "09:00"

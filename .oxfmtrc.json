@@ -1,54 +1,41 @@
 {
-	"$schema": "node_modules/oxfmt/configuration_schema.json",
 	"arrowParens": "always",
-	"bracketSameLine": true,
+	"bracketSameLine": false,
 	"bracketSpacing": true,
 	"embeddedLanguageFormatting": "auto",
 	"endOfLine": "lf",
 	"htmlWhitespaceSensitivity": "css",
 	"ignorePatterns": [
-		"**/*.{md,toml}",
+		"**/*-lock.json",
+		"**/*.js",
+		"**/*.{md,toml,js,yaml,yml,toml}",
+		"**/.opencode/goals",
 		"**/do-not-sync-ever/**",
+		"**/generated/**",
+		"**/ses_*.json",
+		".mise/**",
+		".tsbuildinfo*",
 		".github/workflows/release.yml",
-		"**/aube-lock.yaml",
-		"skills-lock.json",
-		".vscode/*.json"
+		".vscode/*.json",
+		"schema.json",
+		"skills-lock.json"
 	],
 	"insertFinalNewline": true,
-	"jsdoc": {
-		"addDefaultToDescription": true,
-		"bracketSpacing": false,
-		"capitalizeDescriptions": true,
-		"commentLineStrategy": "singleLine",
-		"descriptionTag": false,
-		"descriptionWithDot": true,
-		"keepUnparsableExampleIndent": false,
-		"lineWrappingStyle": "greedy",
-		"preferCodeFences": true,
-		"separateReturnsFromParam": false,
-		"separateTagGroups": false
-	},
+	"jsdoc": false,
 	"jsxSingleQuote": false,
 	"objectWrap": "preserve",
 	"overrides": [
 		{
-			"files": ["**/*.{yaml,yml}"],
-			"options": {
-				"tabWidth": 2,
-				"useTabs": false
-			}
-		},
-		{
 			"files": ["**/*.jsonc"],
-			"options": {
-				"trailingComma": "all"
-			}
+			"options": { "trailingComma": "all" }
 		},
 		{
-			"files": [".oxfmtrc.json", "biome.jsonc"],
-			"options": {
-				"trailingComma": "none"
-			}
+			"files": ["biome.jsonc", ".oxlintrc.json"],
+			"options": { "trailingComma": "none" }
+		},
+		{
+			"files": [".oxfmtrc.json"],
+			"options": { "trailingComma": "all" }
 		}
 	],
 	"printWidth": 120,
@@ -131,14 +118,15 @@
 			"unknown"
 		],
 		"ignoreCase": true,
-		"internalPattern": ["@/", "~/"],
+		"internalPattern": ["$", "~/"],
 		"newlinesBetween": false,
 		"order": "asc",
 		"partitionByComment": false,
 		"partitionByNewline": false,
 		"sortSideEffects": false
 	},
-	"sortPackageJson": true,
+	"sortPackageJson": false,
+	"sortTailwindcss": true,
 	"tabWidth": 4,
 	"trailingComma": "all",
 	"useTabs": true
