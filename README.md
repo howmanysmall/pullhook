@@ -151,7 +151,8 @@ repository root.
 
 - `*` stays within one path segment and `**` crosses segments
 - bash extglobs `+(a|b)`, `*(a|b)`, `?(a|b)`, `@(a|b)`, and `!(a|b)` (not nested)
-- a leading `!` negates the whole pattern, and a leading `./` is ignored, as in picomatch
+- a leading `!` negates a single pattern (`--pattern '!*.md'` matches every file except Markdown), and a leading
+  `./` is ignored, as in picomatch
 - unlike picomatch's default, `*` also matches dotfiles
 
 ## Output
@@ -267,7 +268,9 @@ names with a leading dot. Use `--config <path>` to point elsewhere. JSON5 and `.
 ```
 
 - A rule runs when any `changed` pattern matches and no `exclude` pattern does. Both fields accept a string or a
-  list. Use `exclude` rather than a `!` entry to carve files out of `changed`.
+  list.
+- A `!` entry in `changed` is an exclusion, as in lint-staged, so `["src/**", "!src/generated/**"]` means `src/**`
+  minus generated files. A list of only `!` entries matches every file except those.
 - `install: true` uses the same package-manager detection and watched files as `--install`.
 - `runIfBaseMissing: true` runs the rule when no diff base exists, for example in a fresh clone.
 - `parallel` groups run their rules concurrently, up to `jobs`.

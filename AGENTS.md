@@ -113,7 +113,10 @@ Callers check `any_install_pattern()` before reporting a detection error. If no 
 
 - Extglobs `+(..)`, `*(..)`, `?(..)`, `@(..)` and `!(..)` are expanded into separate `GlobMatcher`s. Nested
   extglobs are an error, and expansion is capped at 256 patterns.
-- A leading `!` (not `!(`) negates the whole pattern, and a leading `./` is ignored, as in picomatch.
+- A leading `!` (not `!(`) negates a single pattern, and a leading `./` is ignored, as in picomatch.
+- In config `changed` lists, `config::split_negated_changed` moves `!` entries to `exclude`, as in lint-staged. A
+  list of only `!` entries gets an implicit `**` include. Without that, OR-ing a negated entry would match almost
+  every file.
 
 ## Conventions
 

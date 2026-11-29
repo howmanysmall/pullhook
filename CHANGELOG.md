@@ -40,8 +40,9 @@ fixes how pullhook behaves after rebase pulls, deleted packages, and closed pipe
 - When only one command runs at a time, its output streams live (for example `npm install` from `--install`).
   Parallel tasks are still captured and printed in order.
 - Commands no longer read pullhook's stdin.
-- Patterns follow picomatch on two more points: a leading `!` negates the whole pattern, and a leading `./` is
-  ignored. Previously both silently matched nothing.
+- Patterns follow picomatch on two more points: a leading `!` negates a single pattern, and a leading `./` is
+  ignored. Previously both silently matched nothing. In a config `changed` list, `!` entries are exclusions, as in
+  lint-staged: `["src/**", "!src/generated/**"]` means `src/**` without generated files.
 - `--install` and config `install` rules only detect a package manager when an install-related file changed, so a
   stale extra lock file no longer fails unrelated pulls. A `package.json` `packageManager` field now picks the
   manager, which also resolves lock-file ambiguity.
