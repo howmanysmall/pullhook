@@ -174,7 +174,8 @@ case "${1:---serve}" in
         ;;
     --serve | --launch)
         shift || true
-        exec chrome-devtools-mcp --executablePath "${chrome_path}" "$@"
+        mcp_binary="$(resolve_mcp_binary)" || exit 1
+        exec "${mcp_binary}" --executablePath "${chrome_path}" "$@"
         ;;
     *)
         error "Usage: $0 [--print-path|--serve]"
