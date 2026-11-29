@@ -106,36 +106,6 @@
       "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
       "computedHash": "f0820b18426a7d9a6c823a890988ba0ac70bf0fd596d30d7ef07c88558728c23"
     },
-    "llm-council": {
-      "source": "am-will/codex-skills",
-      "sourceType": "github",
-      "computedHash": "662bcdf7a3199d2c4651ff66baa12e780ebe9d4cb24e8b39da46fad18b1533b4"
-    },
-    "markdown-url": {
-      "source": "am-will/codex-skills",
-      "sourceType": "github",
-      "computedHash": "2c5203bd596ba7b0363046d97621e5f3b98ee387cec1797261e1c0d483120394"
-    },
-    "parallel-task": {
-      "source": "am-will/codex-skills",
-      "sourceType": "github",
-      "computedHash": ""
-    },
-    "parallel-task-spark": {
-      "source": "am-will/codex-skills",
-      "sourceType": "github",
-      "computedHash": ""
-    },
-    "plan-harder": {
-      "source": "am-will/codex-skills",
-      "sourceType": "github",
-      "computedHash": "6ac1a56e2b4f4b6aafbc54e99e0812d70b672373b4a8299364edb3f5edf9eb0b"
-    },
-    "planner": {
-      "source": "am-will/codex-skills",
-      "sourceType": "github",
-      "computedHash": "4fc99d7d1b1bb48601fbf11f83adda26ccfc3e65ba49f6758d4be08809c48156"
-    },
     "pr": {
       "source": "mattpocock/skills",
       "commit": "255351f0a1d3a3a1b6fcf87200c1110f5e8c5777",
@@ -176,27 +146,12 @@
       "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
       "computedHash": "9659e7025d4cf1c0a0b40ddff32ed4b8debb87a4b20d7a52ff89c506a638df69"
     },
-    "super-swarm-spark": {
-      "source": "am-will/codex-skills",
-      "sourceType": "github",
-      "computedHash": ""
-    },
-    "swarm-planner": {
-      "source": "am-will/codex-skills",
-      "sourceType": "github",
-      "computedHash": ""
-    },
     "tdd": {
       "source": "mattpocock/skills",
       "commit": "255351f0a1d3a3a1b6fcf87200c1110f5e8c5777",
       "sourceType": "github",
       "skillPath": "skills/engineering/tdd/SKILL.md",
       "computedHash": "e3e0f78ff1c2d52ffefa0378baa1e80e129d359288cf9a56f4e59afcd2aac86c"
-    },
-    "tdd-test-writer": {
-      "source": "am-will/codex-skills",
-      "sourceType": "github",
-      "computedHash": ""
     },
     "teach": {
       "source": "mattpocock/skills",
