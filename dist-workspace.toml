@@ -8,7 +8,7 @@ cargo-dist-version = "0.31.0"
 # CI backends to support
 ci = "github"
 # The installers to generate for each app
-installers = ["shell", "powershell", "npm"]
+installers = ["shell", "powershell"]
 # Target platforms to build apps for (Rust target-triple syntax)
 targets = [
 	"aarch64-apple-darwin",
@@ -27,8 +27,6 @@ source-tarball = false
 checksum = "false"
 # Which actions to run on pull requests
 pr-run-mode = "skip"
-# A namespace to use when publishing this package to the npm registry
-npm-scope = "@pobammer/pullhook"
 # Replace the CHANGELOG.md notes in the release body with communique's (.github/workflows/release-notes.yml)
 post-announce-jobs = ["./release-notes"]
 # communique edits the release, so its job needs write access to it
