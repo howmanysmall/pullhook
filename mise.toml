@@ -5,10 +5,10 @@ aube = "latest"
 biome = "latest"
 gitleaks = "latest"
 lefthook = "latest"
-node = "25"
+node = "26"
 rumdl = "latest"
 tombi = "latest"
-rust = "1.93.1"
+rust = "1.100.1"
 
 [env]
 PROJECT_NAME = "{{ config_root | basename }}"
