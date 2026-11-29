@@ -11,7 +11,7 @@ It is a drop-in replacement for the npm package `git-pull-run` (legacy top-level
 ## Development Commands
 
 Every tool is pinned in `mise.toml` (Rust included; there is no `rust-toolchain.toml`). Setup:
-`mise install && aube install && mise run hooks`.
+`mise install && pnpm install && mise run hooks`.
 
 ```bash
 mise run rust:build                     # cargo build --locked
@@ -20,6 +20,7 @@ cargo nextest run -E 'test(name)'       # one test
 mise run rust:lint                      # rustfmt, clippy -D warnings, cargo-deny, cargo-audit, cargo-shear
 mise run rust:doc                       # rustdoc with -D warnings
 mise run dist:check                     # generated release workflow matches dist-workspace.toml
+mise run lint                           # isentinel-lint and Biome over the TypeScript, JSON, YAML, and TOML
 hk fix --all && hk check --all          # every hook fixer, then every check; ALWAYS run before finishing a task
 cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings   # Windows-only code paths
 ```
@@ -95,7 +96,8 @@ CLI parse (cli.rs) -> commands::<command> -> GitRepo::discover (git.rs)
 
 ### Package Manager Detection (`pm.rs`)
 
-1. A `package.json` `packageManager` field naming a supported manager wins.
+1. A supported manager declared in `package.json` wins: `devEngines.packageManager` (an object, or the first
+   supported entry of an array), then the `packageManager` field.
 2. Otherwise lock files decide; two different managers' lock files are ambiguous, which is an error.
 3. Otherwise config files decide (`deno.json(c)` means deno, `package.json` means npm).
 
@@ -143,8 +145,12 @@ Callers check `any_install_pattern()` before reporting a detection error. If no 
 ### Formatting
 
 - Rust: `rustfmt.toml` (hard tabs, 120 columns, 2024 style).
-- JSON/JSONC/TypeScript: Biome (`@biomejs/biome`, pinned in `package.json`) and oxfmt. TOML: `tombi`. Markdown:
-  `rumdl`. Shell: `shfmt -i 4` and shellcheck. Workflows: jactionlint (`.github/jactionlint.yaml`) and pinact.
+- TypeScript, JSON, YAML, and TOML: isentinel-lint (`@isentinel/eslint-config`: oxlint, ESLint, and oxfmt through
+  lint rules) plus Biome. The rules live in the `tools/lint-configurations` workspace package; `eslint.config.ts` and
+  `oxlint.config.ts` only call it. `node --run lint` (or `mise run lint`) runs both, `node --run type-check` runs
+  tsrs. Every JS tool version is in a `pnpm-workspace.yaml` catalog.
+- Rust TOML: `tombi`. Markdown: `rumdl`. Shell: `shfmt -i 4` and shellcheck. Workflows: jactionlint
+  (`.github/jactionlint.yaml`) and pinact.
 - `schema.json` is generated (`pullhook schema --output schema.json`) and excluded from hk.
   `schema --check` compares JSON values anyway.
 
@@ -170,11 +176,12 @@ Callers check `any_install_pattern()` before reporting a detection error. If no 
 - **pre-commit** (`steps = fileChecks`, which also backs `hk check`/`hk fix`): fixes and checks the staged files.
   - File hygiene.
   - Rust: cargo-fmt, then cargo-clippy, cargo-deny, cargo-audit and cargo-shear.
-  - tombi for the Rust TOML, biome, oxfmt, shfmt, shellcheck, jactionlint, pinact, rumdl and pkl-format.
+  - type-check (tsrs), then isentinel-lint; biome.
+  - tombi for the Rust TOML, shfmt, shellcheck, jactionlint, pinact, rumdl and pkl-format.
 - **pre-push:** the same checks without fixing, plus `cargo nextest` and a betterleaks scan of the pushed commits
   (`scripts/betterleaks-pre-push.ts`, run with bun, config in `.betterleaks.toml`).
 - **commit-msg:** commitlint.
-- **post-merge, and post-rewrite after a rebase:** `aube install`. hk does not pass post-rewrite's
+- **post-merge, and post-rewrite after a rebase:** `pnpm install`. hk does not pass post-rewrite's
   `rebase`/`amend` argument to steps, so the step checks for a rebase `(finish)` reflog entry.
 
 ## CI (`.github/workflows/ci.yaml`)
@@ -206,7 +213,7 @@ Jobs set up through `.github/actions/setup-rust` (mise-action plus rust-cache), 
 
 | File | Purpose |
 | --- | --- |
-| `mise.toml` / `mise.lock` | Every tool version, Rust included, and the `rust:*`/`hooks` tasks |
+| `mise.toml` / `mise.lock` | Every tool version, Rust included, and the `rust:*`, `lint`, and `hooks` tasks |
 | `hk.pkl` | Git hooks and `hk check`/`hk fix` |
 | `rustfmt.toml`, `clippy.toml` | Rust formatting and test-only clippy allowances |
 | `.cargo/config.toml` | Static CRT for the Windows MSVC target |
@@ -214,6 +221,9 @@ Jobs set up through `.github/actions/setup-rust` (mise-action plus rust-cache), 
 | `deny.toml` | Dependency license/advisory policy for the shipped targets |
 | `.betterleaks.toml`, `_typos.toml` | Secret scanning and spelling |
 | `.github/jactionlint.yaml` | Workflow lint profile |
+| `package.json`, `pnpm-workspace.yaml` | JS tooling: pnpm (`devEngines`), catalogs, and the `tools/*` workspace |
+| `eslint.config.ts`, `oxlint.config.ts`, `tools/` | isentinel-lint configuration |
+| `biome.jsonc`, `.oxfmtrc.json` | Biome and oxfmt settings |
 | `dist-workspace.toml` | `cargo-dist` release configuration |
 | `schema.json` | Generated config JSON Schema |
 

@@ -13,7 +13,6 @@ cargo.binstall_native = true
 "cargo:cargo-audit" = "latest"
 "cargo:cargo-nextest" = "latest"
 "cargo:cargo-shear" = "latest"
-aube = "latest"
 betterleaks = "latest"
 bun = "latest"
 cargo-deny = "latest"
@@ -22,9 +21,11 @@ cargo-dist = "0.31.0"
 hk = { version = "2.14.0", workflow = "release.yml" }
 jactionlint = "latest"
 mr-boxington = { version = "latest", workflow = "release.yml@refs/heads/main" }
+ni = "latest"
 node = "26"
 pinact = "latest"
 pkl = "latest"
+pnpm = "12.24.0"
 rumdl = "latest"
 rust = { version = "1.100.1", components = ["rustfmt", "clippy"], mr_boxington = true }
 shellcheck = "latest"
@@ -70,6 +71,10 @@ run = "cargo doc --locked --no-deps --document-private-items --all-features"
 description = "Formats the Rust sources."
 run = "cargo fmt"
 
+[tasks."rust:gc"]
+description = "Garbage-collects the mbx build cache."
+run = "mbx gc"
+
 [tasks."rust:install"]
 description = "Installs the pullhook binary from this checkout."
 run = "cargo install --locked --path ."
@@ -111,3 +116,34 @@ git commit --signoff --message "${usage_message?}"
 [tasks.hooks]
 description = "Install hk git hooks into this clone (safe to re-run)."
 run = "hk install"
+
+[tasks.lint]
+description = "Runs isentinel-lint (oxlint and ESLint) and Biome over the TypeScript, JSON, YAML, and TOML files."
+run = "node --run lint"
+
+[tasks.lint-configuration]
+description = "View the lint configuration."
+usage = '''
+arg "<type>" {
+	help "What linting configuration do you want to run the inspector for?"
+	choices "eslint" "oxlint"
+}
+'''
+run = '''
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+case "${usage_type?}" in
+	eslint)
+		nlx @eslint/config-inspector
+		;;
+	oxlint)
+		nlx oxlint-config-inspector
+		;;
+esac
+'''
+
+[tasks.type-check]
+description = "Type-checks the TypeScript with tsrs without emitting files."
+run = "node --run type-check"

@@ -32,6 +32,7 @@
 			"!**/*.js",
 			"!**/*-lock.{json,yaml}",
 			"!**/.opencode/goals",
+			"!.github/workflows/release.yml",
 			"!.mise",
 			"!opensrc",
 			"!schema.json"

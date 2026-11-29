@@ -15,7 +15,7 @@ Thank you for your interest in contributing to **pullhook**! This guide will hel
 git clone https://github.com/howmanysmall/pullhook.git
 cd pullhook
 mise install       # tools pinned in mise.toml / mise.lock
-aube install       # JS tooling (biome, oxfmt, commitlint)
+pnpm install       # JS tooling (isentinel-lint, biome, commitlint)
 mise run hooks     # install the hk git hooks into this clone
 ```
 
@@ -29,17 +29,19 @@ mise run rust:lint                   # rustfmt, clippy, cargo-deny, cargo-audit,
 mise run rust:check                  # lint, then test
 mise run rust:doc                    # API docs with warnings denied
 mise run rust:install                # install the binary from this checkout
+mise run lint                        # isentinel-lint (oxlint, ESLint) and Biome on the TS/JSON/YAML/TOML
+mise run type-check                  # tsrs over the TypeScript
 ```
 
 ### Git Hooks (`hk.pkl`)
 
 [hk](https://hk.jdx.dev) runs the hooks:
 
-- **pre-commit:** fixes and checks the staged files (formatting, clippy, cargo-deny, cargo-audit, cargo-shear, shellcheck,
-  jactionlint, pinact, rumdl, and file hygiene).
+- **pre-commit:** fixes and checks the staged files (formatting, clippy, cargo-deny, cargo-audit, cargo-shear,
+  isentinel-lint, biome, tsrs, shellcheck, jactionlint, pinact, rumdl, and file hygiene).
 - **commit-msg:** commitlint.
 - **pre-push:** the same checks without fixing, plus the tests and a betterleaks scan of the pushed commits.
-- **post-merge, and post-rewrite after a rebase:** `aube install`.
+- **post-merge, and post-rewrite after a rebase:** `pnpm install`.
 
 ```bash
 hk check --all                 # every check against the whole repository

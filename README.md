@@ -11,7 +11,8 @@ It is a drop-in replacement for [`git-pull-run`](https://www.npmjs.com/package/g
 - the right diff base after merge, fast-forward **and rebase** pulls
 - no shell unless you ask for one (`--shell`), and npm/pnpm/yarn `.cmd` shims work on Windows
 - each matched directory runs once, in parallel up to `--jobs`, with live output when only one command runs
-- `--install` detection for npm, yarn, pnpm, bun, deno, vlt, and aube, honoring `package.json`'s `packageManager`
+- `--install` detection for npm, yarn, pnpm, bun, deno, vlt, and aube, honoring the manager `package.json`
+  declares
 - `--dry-run` previews and `--json` output for scripts
 - a config mode with named rules, parallel groups, custom failure text, and a JSON Schema
 
@@ -219,7 +220,10 @@ invalid arguments.
 
 `pullhook --install` picks a package manager from the repository root:
 
-1. The `packageManager` field in `package.json` (corepack), for example `"pnpm@9.12.0"`
+1. The manager `package.json` declares:
+   - `devEngines.packageManager`, for example `{ "name": "pnpm", "version": "^12.0.0" }`. With an array of entries,
+     the first one pullhook supports wins.
+   - Otherwise the `packageManager` field (corepack), for example `"pnpm@9.12.0"`.
 
 2. Lock files:
 
@@ -238,8 +242,8 @@ invalid arguments.
 It then runs `<manager> install` from the root when the manager's files changed, including `package.json`. aube
 also watches the other managers' lock files, since it can install from any of them.
 
-Lock files for two different managers are ambiguous, and pullhook reports an error instead of guessing. Set
-`packageManager` or delete the stale lock file to fix it. Pullhook only detects when an install-related file
+Lock files for two different managers are ambiguous, and pullhook reports an error instead of guessing. Declare
+the manager in `package.json` or delete the stale lock file to fix it. Pullhook only detects when an install-related file
 actually changed, so a stale extra lock file never fails an unrelated pull.
 
 ## Config Mode
@@ -356,7 +360,7 @@ pullhook completion fish > ~/.config/fish/completions/pullhook.fish
 ## Development
 
 ```bash
-mise install && aube install && mise run hooks   # tools, JS tooling, and the hk git hooks
+mise install && pnpm install && mise run hooks   # tools, JS tooling, and the hk git hooks
 mise run rust:check                              # rustfmt, clippy, cargo-deny, cargo-audit, cargo-shear, then tests
 hk check --all                                   # every hook check against the whole repository
 ```

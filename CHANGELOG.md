@@ -44,8 +44,9 @@ fixes how pullhook behaves after rebase pulls, deleted packages, and closed pipe
   ignored. Previously both silently matched nothing. In a config `changed` list, `!` entries are exclusions, as in
   lint-staged: `["src/**", "!src/generated/**"]` means `src/**` without generated files.
 - `--install` and config `install` rules only detect a package manager when an install-related file changed, so a
-  stale extra lock file no longer fails unrelated pulls. A `package.json` `packageManager` field now picks the
-  manager, which also resolves lock-file ambiguity.
+  stale extra lock file no longer fails unrelated pulls. The manager declared in `package.json` now wins,
+  which also resolves lock-file ambiguity: `devEngines.packageManager` (an object or an array; pnpm writes every
+  manager except Yarn there), then the `packageManager` field.
 - `--debug` logs go to stderr instead of stdout.
 - Error messages no longer repeat their cause, in either stderr or JSON `details`.
 - Bare repositories report the JSON code `bare_repository` instead of `message`.
@@ -84,11 +85,16 @@ fixes how pullhook behaves after rebase pulls, deleted packages, and closed pipe
 - Rust 1.93.1 → 1.100.1, pinned in `mise.toml` with every other tool. `rust-toolchain.toml` is gone.
 - Clippy denies `unwrap`, `expect`, `panic!`, `dbg!`, `todo!`, `unimplemented!`, and `print!` outside tests.
 - Git hooks moved from lefthook to hk (`hk.pkl`), following the same tooling setup as rotor:
-  - pre-commit fixes and checks staged files with rustfmt, clippy, cargo-deny, cargo-audit, cargo-shear, tombi,
-    biome, oxfmt, shfmt, shellcheck, jactionlint, pinact, rumdl, pkl-format, and file-hygiene checks.
+  - pre-commit fixes and checks staged files with rustfmt, clippy, cargo-deny, cargo-audit, cargo-shear, tsrs,
+    isentinel-lint, biome, tombi, shfmt, shellcheck, jactionlint, pinact, rumdl, pkl-format, and file-hygiene
+    checks.
   - pre-push adds nextest and a betterleaks scan of the pushed commits.
-  - post-merge and post-rewrite (after a rebase) run `aube install`.
+  - post-merge and post-rewrite (after a rebase) run `pnpm install`.
   - Install the hooks with `mise run hooks`.
+- pnpm 12 replaces aube: `pnpm-workspace.yaml` catalogs pin every JS tool, and `package.json` declares pnpm in
+  `devEngines`.
+- The TypeScript, JSON, YAML, and TOML are linted by isentinel-lint (`@isentinel/eslint-config` 8: oxlint, ESLint,
+  and oxfmt) through the `tools/lint-configurations` workspace package, and type-checked by tsrs. `mise run lint` runs it with Biome. `.oxlintrc.json` is replaced by `oxlint.config.ts`.
 - betterleaks replaces gitleaks (`.betterleaks.toml`). typos, `clippy.toml`, `.config/nextest.toml`,
   `.gitattributes`, and a target-scoped `deny.toml` are new.
 - CI runs the local `mise run rust:*` tasks through a `setup-rust` action:

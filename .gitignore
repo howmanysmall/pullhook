@@ -4,7 +4,6 @@
 .DS_Store
 
 .agents/skills/astro
-.agents/skills/aube-package-manager
 .agents/skills/frontend-design/
 .agents/skills/llm-council
 .agents/skills/markdown-url
@@ -29,3 +28,11 @@
 
 # opensrc - source code for packages
 opensrc/
+.eslintcache*
+
+# JS tooling
+node_modules/
+*.tsbuildinfo
+
+# mise's npm-tool install locks
+/.mise/

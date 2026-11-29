@@ -167,8 +167,8 @@ pub fn any_install_pattern() -> String {
 
 /// Detect the package manager for `--install`.
 ///
-/// `package.json`'s `packageManager` field (corepack) wins when it names a supported manager. Otherwise lock files
-/// decide (several distinct ones are ambiguous), then config files.
+/// A manager declared in `package.json` (`devEngines.packageManager`, then `packageManager`) wins when pullhook
+/// supports it. Otherwise lock files decide (several distinct ones are ambiguous), then config files.
 pub fn detect_package_manager(repo_root: &Path) -> Result<PackageManager, PullhookError> {
 	if let Some(declared) = declared_package_manager(repo_root) {
 		return Ok(declared);
@@ -201,12 +201,32 @@ pub fn detect_package_manager(repo_root: &Path) -> Result<PackageManager, Pullho
 	})
 }
 
-/// Manager named by `package.json`'s `packageManager` field, e.g. `"pnpm@9.12.0+sha512.…"`.
+/// Manager declared in `package.json`.
+///
+/// `devEngines.packageManager` comes first: an object, or an array of objects, with a `name`, where pnpm records
+/// every manager except Yarn. Then the `packageManager` field, e.g. `"pnpm@9.12.0+sha512.…"`, which Yarn and corepack
+/// use. Names pullhook doesn't support are skipped.
 fn declared_package_manager(repo_root: &Path) -> Option<PackageManager> {
 	let text = std::fs::read_to_string(repo_root.join("package.json")).ok()?;
 	let manifest: serde_json::Value = serde_json::from_str(&text).ok()?;
-	let declared = manifest.get("packageManager")?.as_str()?;
-	let name = declared.split('@').next()?.trim();
+
+	let dev_engines = match manifest.pointer("/devEngines/packageManager") {
+		Some(serde_json::Value::Array(entries)) => entries.as_slice(),
+		Some(entry) => std::slice::from_ref(entry),
+		None => &[],
+	};
+	let dev_engines_names = dev_engines.iter().filter_map(|entry| entry.get("name")?.as_str());
+	let package_manager_name = manifest
+		.get("packageManager")
+		.and_then(serde_json::Value::as_str)
+		.and_then(|declared| declared.split('@').next());
+
+	dev_engines_names
+		.chain(package_manager_name)
+		.find_map(|name| supported_package_manager(name.trim()))
+}
+
+fn supported_package_manager(name: &str) -> Option<PackageManager> {
 	LOCKFILE_DETECTION_PRIORITY
 		.into_iter()
 		.find(|package_manager| package_manager.name() == name)
@@ -232,6 +252,65 @@ mod tests {
 		fs::write(
 			dir.path().join("package.json"),
 			r#"{"packageManager": "pnpm@9.12.0+sha512.abc"}"#,
+		)
+		.expect("write package json");
+
+		assert_eq!(
+			detect_package_manager(dir.path()).expect("detect"),
+			PackageManager::Pnpm
+		);
+	}
+
+	#[test]
+	fn dev_engines_package_manager_resolves_ambiguous_lock_files() {
+		let dir = tempdir().expect("tempdir");
+		fs::write(dir.path().join("package-lock.json"), "{}").expect("write npm lock file");
+		fs::write(dir.path().join("pnpm-lock.yaml"), "").expect("write pnpm lock file");
+		fs::write(
+			dir.path().join("package.json"),
+			r#"{"devEngines": {"packageManager": {"name": "pnpm", "version": ">=12.0.0 <13.0.0", "onFail": "download"}}}"#,
+		)
+		.expect("write package json");
+
+		assert_eq!(
+			detect_package_manager(dir.path()).expect("detect"),
+			PackageManager::Pnpm
+		);
+	}
+
+	#[test]
+	fn dev_engines_package_manager_without_lock_file_beats_the_npm_fallback() {
+		let dir = tempdir().expect("tempdir");
+		fs::write(
+			dir.path().join("package.json"),
+			r#"{"devEngines": {"packageManager": {"name": "bun", "version": "^1.3.0"}}}"#,
+		)
+		.expect("write package json");
+
+		assert_eq!(detect_package_manager(dir.path()).expect("detect"), PackageManager::Bun);
+	}
+
+	#[test]
+	fn dev_engines_package_manager_array_uses_the_first_supported_entry() {
+		let dir = tempdir().expect("tempdir");
+		fs::write(
+			dir.path().join("package.json"),
+			r#"{"devEngines": {"packageManager": [{"name": "cnpm"}, {"name": "yarn", "version": "^4"}, {"name": "pnpm"}]}}"#,
+		)
+		.expect("write package json");
+
+		assert_eq!(
+			detect_package_manager(dir.path()).expect("detect"),
+			PackageManager::Yarn
+		);
+	}
+
+	#[test]
+	fn unsupported_dev_engines_package_manager_falls_back_to_package_manager_field() {
+		let dir = tempdir().expect("tempdir");
+		fs::write(
+			dir.path().join("package.json"),
+			r#"{"devEngines": {"packageManager": {"name": "cnpm"}}, "packageManager": "pnpm@9.12.0"}"#,
 		)
 		.expect("write package json");
 

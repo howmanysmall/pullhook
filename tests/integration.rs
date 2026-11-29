@@ -4943,6 +4943,26 @@ fn install_prefers_package_manager_field() {
 	assert_eq!(stdout_json(&output)["command"], "yarn install");
 }
 
+#[test]
+fn install_prefers_dev_engines_package_manager() {
+	let temp = setup_repo_with_change(
+		&[
+			(
+				"package.json",
+				"{\"devEngines\": {\"packageManager\": {\"name\": \"pnpm\", \"version\": \"^12.0.0\"}}}\n",
+			),
+			("package-lock.json", "{}\n"),
+			("pnpm-lock.yaml", "\n"),
+		],
+		&[("pnpm-lock.yaml", Some("lockfileVersion: '9.0'\n"))],
+	);
+
+	let output = run_pullhook(temp.path(), &["--install", "--dry-run", "--json"]);
+
+	assert!(output.status.success(), "{}", stderr_text(&output));
+	assert_eq!(stdout_json(&output)["command"], "pnpm install");
+}
+
 fn write_raw_config(repo_root: &Path, contents: &str) {
 	write_file(repo_root, Path::new("pullhook.json"), contents);
 }

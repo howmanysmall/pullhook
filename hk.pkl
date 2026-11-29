@@ -16,6 +16,7 @@ exclude =
     "opensrc",
     "**/*-lock.{json,yaml}",
     "mise.lock",
+    ".mise",
     ".claude",
     ".agents/skills",
     ".github/workflows/release.yml",
@@ -26,6 +27,8 @@ local RUST_FILES = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", ".cargo/config
 // Rust configuration TOML. tombi validates .cargo/config.toml against the Cargo.toml schema,
 // which rejects its [target] table, so it is left out.
 local RUST_TOML = List("**/Cargo.toml", "rustfmt.toml", "clippy.toml", "deny.toml")
+local ECMA_FILES = List("**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}")
+local GENERATED_DATA = List("skills-lock.json")
 local ACTION_FILES =
   List(".github/workflows/**/*.{yml,yaml}", ".github/actions/**/action.{yml,yaml}")
 // Binary payloads that whitespace, newline, and spellcheck steps must skip.
@@ -153,7 +156,38 @@ local fileChecks = new Mapping<String, Step> {
     glob = RUST_TOML
   }
 
-  // JSON, JSONC, and the commitlint/TypeScript configs.
+  // TypeScript, JSON, YAML, and TOML. isentinel-lint and biome need the whole file
+  // list in one process: each invocation repays ESLint's or Biome's startup cost.
+  ["type-check"] {
+    glob =
+      ECMA_FILES
+        + List("**/tsconfig*.json", "**/package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml")
+    exclusive = true
+    check = new CommandSpec {
+      command = new Command {
+        argv = List("node", "--run", "type-check")
+      }
+      effect = "write"
+    }
+  }
+  ["isentinel-lint"] {
+    glob = ECMA_FILES + List("**/*.{json,jsonc,json5,yaml,yml,toml,css}")
+    exclude = GENERATED_DATA
+    depends = List("type-check")
+    batch = false
+    check = new CommandSpec {
+      command = new Command {
+        argv = List("node", "--run", "isentinel-lint", "--", "{{files}}")
+      }
+      effect = "write"
+    }
+    fix = new CommandSpec {
+      command = new Command {
+        argv = List("node", "--run", "isentinel-lint", "--", "--fix", "{{files}}")
+      }
+      effect = "write"
+    }
+  }
   ["biome"] = (Builtins.biome) {
     check = new CommandSpec {
       command = "biome check --no-errors-on-unmatched {{files}}"
@@ -164,7 +198,6 @@ local fileChecks = new Mapping<String, Step> {
       effect = "write"
     }
   }
-  ["oxfmt"] = Builtins.oxfmt
 
   // Shell, workflows, docs, config.
   // `-i 4`: the repo's shell scripts are 4-space indented; shfmt's tab default would
@@ -234,7 +267,7 @@ local fileChecks = new Mapping<String, Step> {
       effect = "write"
     }
   }
-  ["rumdl"] = Builtins.rumdl
+  ["rumdl"] = Builtins.rumdl_format
   ["pkl-format"] = Builtins.pkl_format
 }
 
@@ -286,13 +319,13 @@ hooks {
     }
   }
 
-  // Keep node_modules in step with aube-lock.yaml after pulls.
+  // Keep node_modules in step with pnpm-lock.yaml after pulls.
   ["post-merge"] {
     steps {
-      ["aube-install"] {
+      ["pnpm-install"] {
         check = new CommandSpec {
           command = new Command {
-            argv = List("aube", "install")
+            argv = List("pnpm", "install")
           }
           effect = "write"
         }
@@ -305,14 +338,14 @@ hooks {
       // git runs post-rewrite after both `commit --amend` and rebases (including
       // `git pull --rebase`); only a rebase brings in upstream changes, and its last HEAD
       // reflog entry ends in "(finish)". hk does not pass the hook's argument to steps.
-      ["aube-install"] {
+      ["pnpm-install"] {
         check = new CommandSpec {
           command = new Command {
             argv =
               List(
                 "sh",
                 "-c",
-                "if git reflog -1 --format=%gs HEAD | grep -qF '(finish)'; then aube install; fi",
+                "if git reflog -1 --format=%gs HEAD | grep -qF '(finish)'; then pnpm install; fi",
               )
           }
           effect = "write"

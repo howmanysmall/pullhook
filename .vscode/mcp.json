@@ -22,8 +22,8 @@
 			"url": "https://api.githubcopilot.com/mcp/"
 		},
 		"package-registry": {
-			"args": ["x", "package-registry-mcp"],
-			"command": "aube"
+			"args": ["exec", "package-registry-mcp"],
+			"command": "pnpm"
 		}
 	}
 }

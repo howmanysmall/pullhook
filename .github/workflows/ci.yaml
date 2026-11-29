@@ -25,6 +25,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The generated release workflow must match dist-workspace.toml. Mirrors
+  # `mise run dist:check`; cargo-dist comes from mise.toml, pinned to the
+  # version dist-workspace.toml names.
+  dist:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust toolchain
+        uses: ./.github/actions/setup-rust
+        with:
+          tools: cargo-dist
+
+      - name: Check generated release workflow
+        run: mise run dist:check
+
+    timeout-minutes: 10
+
+  # Mirrors `mise run rust:doc`.
+  rust-doc:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust toolchain
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-key: doc
+
+      - name: Docs
+        run: mise run rust:doc
+
+    timeout-minutes: 20
+
   # Mirrors `mise run rust:lint`: rustfmt, clippy (-D warnings), cargo-deny,
   # cargo-audit, and cargo-shear. rust-test repeats clippy per OS for the
   # cfg(windows) code.
@@ -99,46 +139,6 @@ jobs:
             test: false
 
     timeout-minutes: 45
-
-  # Mirrors `mise run rust:doc`.
-  rust-doc:
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-
-      - name: Set up Rust toolchain
-        uses: ./.github/actions/setup-rust
-        with:
-          cache-key: doc
-
-      - name: Docs
-        run: mise run rust:doc
-
-    timeout-minutes: 20
-
-  # The generated release workflow must match dist-workspace.toml. Mirrors
-  # `mise run dist:check`; cargo-dist comes from mise.toml, pinned to the
-  # version dist-workspace.toml names.
-  dist:
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-
-      - name: Set up Rust toolchain
-        uses: ./.github/actions/setup-rust
-        with:
-          tools: cargo-dist
-
-      - name: Check generated release workflow
-        run: mise run dist:check
-
-    timeout-minutes: 10
 
   # Full-history secret scan. The pre-push hook runs the same scan on the refs
   # being pushed.

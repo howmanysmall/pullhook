@@ -2,57 +2,57 @@ version: 2
 
 updates:
   # Cargo dependencies
-  - package-ecosystem: "cargo"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-    open-pull-requests-limit: 10
+  - directory: /
     groups:
       rust-dependencies:
         patterns:
           - "*"
         update-types:
-          - "minor"
-          - "patch"
+          - minor
+          - patch
     labels:
-      - "dependencies"
-      - "rust"
+      - dependencies
+      - rust
+    open-pull-requests-limit: 10
+    package-ecosystem: cargo
+    schedule:
+      day: monday
+      interval: weekly
+      time: "09:00"
 
   # GitHub Actions
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-    open-pull-requests-limit: 5
+  - directory: /
+    exclude-paths:
+      - .github/workflows/release.yml
     groups:
       github-actions:
         patterns:
           - "*"
     labels:
-      - "dependencies"
-      - "github-actions"
-    exclude-paths:
-      - ".github/workflows/release.yml"
+      - dependencies
+      - github-actions
+    open-pull-requests-limit: 5
+    package-ecosystem: github-actions
+    schedule:
+      day: monday
+      interval: weekly
+      time: "09:00"
 
   # npm dependencies (for dev tooling)
-  - package-ecosystem: "npm"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-    open-pull-requests-limit: 10
+  - directory: /
     groups:
       npm-dependencies:
         patterns:
           - "*"
         update-types:
-          - "minor"
-          - "patch"
+          - minor
+          - patch
     labels:
-      - "dependencies"
-      - "javascript"
+      - dependencies
+      - javascript
+    open-pull-requests-limit: 10
+    package-ecosystem: npm
+    schedule:
+      day: monday
+      interval: weekly
+      time: "09:00"

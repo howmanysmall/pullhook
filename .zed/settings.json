@@ -208,8 +208,24 @@
 		},
 		"biome": {
 			"binary": {
-				"arguments": ["run", "biome", "lsp-proxy"],
-				"path": "aube"
+				"arguments": ["--run", "biome", "--", "lsp-proxy"],
+				"path": "node"
+			}
+		},
+		"eslint": {
+			"binary": {
+				"env": {
+					"ESLINT_IN_EDITOR": "true"
+				}
+			},
+			"settings": {
+				"codeActionOnSave": { "mode": "problems" },
+				"execArgv": ["--import=jiti/register"],
+				"onIgnoredFiles": "off",
+				"quiet": true,
+				"run": "onType",
+				"runtime": "node",
+				"workingDirectories": [{ "directory": "." }]
 			}
 		},
 		"oxfmt": {
@@ -221,9 +237,16 @@
 			}
 		},
 		"oxlint": {
+			"binary": {
+				"arguments": ["--run", "oxlint", "--", "--lsp"],
+				"path": "node"
+			},
 			"initialization_options": {
 				"settings": {
-					"fixKind": "safe_fix"
+					"configPath": "oxlint.config.ts",
+					"disableNestedConfig": false,
+					"fixKind": "safe_fix",
+					"typeAware": true
 				}
 			}
 		},

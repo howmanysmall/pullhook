@@ -6,23 +6,48 @@
 	"scripts": {
 		"biome": "biome",
 		"commitlint": "commitlint",
-		"format": "oxfmt",
-		"skills": "skills"
+		"eslint": "eslint",
+		"format": "bash -c 'a=$(bash scripts/get-defaults.sh \"$@\"); node --run biome -- check --fix $a && node --run oxfmt -- $a' _",
+		"format:check": "bash -c 'a=$(bash scripts/get-defaults.sh \"$@\"); node --run biome -- check --no-errors-on-unmatched $a && node --run oxfmt -- --no-error-on-unmatched-pattern --check $a' _",
+		"format:safe": "bash -c 'a=$(bash scripts/get-defaults.sh \"$@\"); node --run biome -- check --no-errors-on-unmatched --fix $a && node --run oxfmt -- --no-error-on-unmatched-pattern $a' _",
+		"isentinel-lint": "isentinel-lint",
+		"jiti": "jiti",
+		"lint": "bash -c 'a=$(bash scripts/get-defaults.sh \"$@\"); node --run isentinel-lint -- $a && node --run biome -- check --no-errors-on-unmatched $a' _",
+		"lint:agent": "bash -c 'a=$(bash scripts/get-defaults.sh \"$@\"); node --run isentinel-lint -- --agents $a && node --run biome -- check --no-errors-on-unmatched --reporter concise $a' _",
+		"oxfmt": "oxfmt",
+		"oxlint": "oxlint",
+		"skills": "skills",
+		"tsrs": "tsrs",
+		"type-check": "tsrs --build",
+		"type-check:agent": "node --run type-check -- --pretty false"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.6.6",
-		"@commitlint/cli": "^21.2.4",
-		"@commitlint/config-conventional": "^21.2.4",
-		"@commitlint/types": "^21.2.3",
-		"@types/bun": "^1.4.5",
-		"@types/node": "^25.6.1",
-		"chrome-devtools-mcp": "^0.26.0",
-		"oxfmt": "^0.77.0",
-		"oxlint": "^1.64.0",
-		"oxlint-tsgolint": "^0.22.1",
-		"package-registry-mcp": "^2.1.0",
-		"skills": "^1.5.6",
-		"tinyexec": "^1.4.0"
+		"@biomejs/biome": "catalog:lint",
+		"@commitlint/cli": "catalog:commitlint",
+		"@commitlint/config-conventional": "catalog:commitlint",
+		"@commitlint/types": "catalog:commitlint",
+		"@howmanysmall/lint-configurations": "workspace:*",
+		"@isentinel/eslint-config": "catalog:lint",
+		"@pobammer-ts/small-rules": "catalog:lint",
+		"@types/bun": "catalog:types",
+		"@types/node": "catalog:types",
+		"chrome-devtools-mcp": "catalog:tooling",
+		"eslint": "catalog:lint",
+		"eslint-plugin-n": "catalog:lint",
+		"jiti": "catalog:tooling",
+		"oxfmt": "catalog:lint",
+		"oxlint": "catalog:lint",
+		"oxlint-tsgolint": "catalog:lint",
+		"package-registry-mcp": "catalog:tooling",
+		"skills": "catalog:tooling",
+		"tinyexec": "catalog:scripts",
+		"tsrs": "catalog:tooling",
+		"typescript": "catalog:tooling"
 	},
-	"packageManager": "aube@1.12.0"
+	"devEngines": {
+		"packageManager": {
+			"name": "pnpm",
+			"version": "12.24.0"
+		}
+	}
 }
