@@ -42,6 +42,7 @@ trustPolicyExclude:
 trustPolicyIgnoreAfter: 10080
 
 packages:
+  - documentation
   - tools/*
 
 overrides:
@@ -52,6 +53,14 @@ catalogs:
     "@commitlint/cli": 21.3.0
     "@commitlint/config-conventional": 21.3.0
     "@commitlint/types": 21.3.0
+  frontend:
+    "@astrojs/check": 0.9.12
+    "@astrojs/starlight": 0.43.2
+    "@fontsource-variable/ibm-plex-sans": 5.3.0
+    "@fontsource-variable/newsreader": 5.3.0
+    "@fontsource/ibm-plex-mono": 5.3.0
+    astro: 7.4.13
+    shiki: 4.6.0
   lint:
     "@biomejs/biome": 2.6.6
     "@isentinel/eslint-config": 8.0.0
@@ -66,6 +75,8 @@ catalogs:
     confbox: 0.3.2
     empathic: 2.1.0
     tinyexec: 1.4.0
+  test:
+    vitest: 5.1.2
   tooling:
     chrome-devtools-mcp: 1.14.0
     jiti: 2.7.0

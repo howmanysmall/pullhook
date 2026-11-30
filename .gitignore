@@ -72,3 +72,7 @@ node_modules/
 .agents/skills/remove-animations
 .agents/skills/review-animations
 .agents/skills/write-swift
+
+# Documentation site build output
+.astro/
+/documentation/dist/

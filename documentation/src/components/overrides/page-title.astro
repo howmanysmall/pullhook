@@ -1,0 +1,6 @@
+---
+const { template, title } = Astro.locals.starlightRoute.entry.data;
+---
+
+<!-- Splash pages write their own heading, which also carries the skip-link target. -->
+{template !== "splash" && <h1 id="_top">{title}</h1>}

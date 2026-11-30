@@ -1,0 +1,37 @@
+---
+title: pullhook run
+description: Runs the config rules whose globs match the paths a pull changed. explain evaluates the same plan without running anything.
+---
+
+import FlagTable from "$components/reference/flag-table.astro";
+
+`run` runs the config rules whose globs match the paths a pull changed. `explain` evaluates the same plan without
+running anything.
+
+```bash
+pullhook run
+pullhook run --dry-run --json
+```
+
+## run
+
+<FlagTable command="run" />
+
+- `--changed-file`, `--changed-files-file`, and `--changed-files-stdin` replace the git diff, so they can't be combined
+  with `--base`. `--hook` can't be combined with any of them.
+- `--quiet` can't be combined with `--json` or `--dry-run`.
+- Paths may be repository-relative, `./`-prefixed, or absolute inside the repository.
+
+## explain
+
+`explain` prints why each rule matched or did not.
+
+<FlagTable command="explain" />
+
+## Examples
+
+```bash
+pullhook run --rule lint --rule typecheck
+git diff --name-only main | pullhook explain --changed-files-stdin
+pullhook run --require-match --dry-run
+```

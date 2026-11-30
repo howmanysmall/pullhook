@@ -9,6 +9,7 @@ import { baseIgnores, projectType } from "./constants.ts";
 import type { OxfmtOptions } from "@isentinel/eslint-config";
 import type { OxlintConfig } from "@isentinel/eslint-config/oxlint";
 
+const ASTRO_FILES = "**/*.astro";
 const CONFIGURATION_FILES = `**/*.config.${GLOB_SRC_EXT}`;
 const SCRIPT_FILES = `scripts/${GLOB_SRC}`;
 
@@ -571,6 +572,28 @@ export async function getOxlintAsync({ argv, tsconfigPath }: ConfigurationOption
 			rules: {
 				"import/unambiguous": "off",
 				// "small-rules/no-inline-signature-types": "off",
+			},
+		},
+		{
+			// Astro frontmatter and scripts: `astro check` resolves the globals,
+			// and the rest are rules the source files already turn off.
+			name: "pullhook/astro",
+			files: [ASTRO_FILES],
+			rules: {
+				"capitalized-comments": "off",
+				"func-style": "off",
+				"import/no-relative-parent-imports": "off",
+				"import/no-unassigned-import": "off",
+				"import/unambiguous": "off",
+				"no-duplicate-imports": "off",
+				"no-magic-numbers": "off",
+				"no-ternary": "off",
+				"no-undef": "off",
+				"no-undefined": "off",
+				"one-var": "off",
+				"oxc/no-optional-chaining": "off",
+				"sort-imports": "off",
+				"typescript/explicit-function-return-type": "off",
 			},
 		},
 		{

@@ -11,12 +11,6 @@ pulls, deleted packages, and closed pipes.
 
 ### Removed (breaking)
 
-- The Homebrew formula is no longer published; its release job had failed since 1.1.0. Install with the shell or
-  PowerShell installer, or `cargo install`.
-
-- The npm installer package is gone. It was never published to the npm registry, so the `npm install` command on
-  release pages always failed.
-
 - The catalog subcommands `shells`, `formats`, `managers`, `categories`, `examples`, `commands`, and `codes`.
   `--help`, the README, and `--json` output cover the same ground. The README documents the JSON `code` values.
 
@@ -164,8 +158,6 @@ Initial release of pullhook.
   - macOS (aarch64, x86_64)
   - Linux (aarch64, x86_64)
   - Windows (aarch64, x86_64)
-  - Homebrew tap
-  - npm package
   - Shell and PowerShell installers
 - MCP (Model Context Protocol) integration with `create-pull-request` command
 

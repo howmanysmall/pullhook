@@ -1,0 +1,30 @@
+---
+import { Code } from "@astrojs/starlight/components";
+
+const hooks = ["post-merge", "post-rewrite"];
+---
+
+<div class="hook-files">
+	{hooks.map((hook) => (
+		<Code
+			code={`#!/usr/bin/env sh\npullhook --install --hook ${hook}`}
+			frame="code"
+			lang="sh"
+			title={hook}
+			wrap={true}
+		/>
+	))}
+</div>
+
+<style>
+	.hook-files {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(21rem, 100%), 1fr));
+		gap: 1rem;
+	}
+
+	.hook-files > :global(*) {
+		min-width: 0;
+		margin: 0;
+	}
+</style>

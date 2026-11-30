@@ -1,0 +1,35 @@
+---
+title: Package-manager detection
+description: How --install and config install rules choose a package manager, and when they stay quiet.
+---
+
+`pullhook --install` picks a package manager from the repository root, then runs `<manager> install` there when that
+manager's files changed.
+
+## The order
+
+1. **What `package.json` declares.** `devEngines.packageManager`, for example
+   `{ "name": "pnpm", "version": "^12.0.0" }`; with an array, the first supported entry wins. Otherwise the
+   `packageManager` field (corepack), for example `"pnpm@9.12.0"`.
+2. **Lock files.** See the table below.
+3. **Config files.** `deno.json` or `deno.jsonc` means deno, and `package.json` means npm.
+
+| Manager | Lock files                                 | Install runs when these change                                             |
+| ------- | ------------------------------------------ | -------------------------------------------------------------------------- |
+| npm     | `package-lock.json`, `npm-shrinkwrap.json` | `package.json` and its lock files                                          |
+| yarn    | `yarn.lock`                                | `package.json`, `yarn.lock`                                                |
+| pnpm    | `pnpm-lock.yaml`                           | `package.json`, `pnpm-lock.yaml`                                           |
+| bun     | `bun.lock`, `bun.lockb`                    | `package.json` and its lock files                                          |
+| deno    | `deno.lock`                                | `package.json`, `deno.json`, `deno.jsonc`, `deno.lock`                     |
+| vlt     | `vlt-lock.json`                            | `package.json`, `vlt-lock.json`                                            |
+| aube    | `aube-lock.yaml`                           | `package.json`, its lock file, and the npm, yarn, pnpm, and bun lock files |
+
+aube watches the other managers' lock files because it can install from any of them.
+
+## Ambiguity
+
+Lock files for two different managers are ambiguous, and pullhook reports an error instead of guessing. Declare the
+manager in `package.json`, or delete the stale lock file.
+
+pullhook only detects a manager when an install-related file actually changed, so a stale second lock file never fails
+an unrelated pull.

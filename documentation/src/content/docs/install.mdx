@@ -1,0 +1,23 @@
+---
+title: Install
+description: Release installers for macOS, Linux, and Windows, or install through mise or Cargo.
+---
+
+import InstallTabs from "$components/install-tabs.astro";
+
+<InstallTabs />
+
+- **Shell and PowerShell:** these download the latest [GitHub release](https://github.com/howmanysmall/pullhook/releases)
+  and put the binary in `CARGO_HOME`.
+- **mise:** installs the same release binary through mise's GitHub backend, so the version can be pinned next to your
+  other tools.
+- **Cargo:** builds from the repository's default branch, which needs a Rust toolchain. pullhook isn't published to
+  crates.io, hence `--git`.
+
+## Check it
+
+```bash
+pullhook --version
+```
+
+Then [set up the hooks](/pullhook/hook-setup/).

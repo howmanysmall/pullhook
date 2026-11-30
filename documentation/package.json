@@ -1,0 +1,29 @@
+{
+	"name": "@pullhook/documentation",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"astro": "astro",
+		"build": "astro build",
+		"check": "astro check",
+		"dev": "astro dev",
+		"postinstall": "astro sync",
+		"preview": "astro preview",
+		"test:unit": "vitest run"
+	},
+	"dependencies": {
+		"@astrojs/starlight": "catalog:frontend",
+		"@fontsource-variable/ibm-plex-sans": "catalog:frontend",
+		"@fontsource-variable/newsreader": "catalog:frontend",
+		"@fontsource/ibm-plex-mono": "catalog:frontend",
+		"astro": "catalog:frontend",
+		"confbox": "catalog:scripts"
+	},
+	"devDependencies": {
+		"@astrojs/check": "catalog:frontend",
+		"@types/node": "catalog:types",
+		"shiki": "catalog:frontend",
+		"typescript": "catalog:tooling",
+		"vitest": "catalog:test"
+	}
+}

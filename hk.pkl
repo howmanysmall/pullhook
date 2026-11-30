@@ -28,6 +28,17 @@ local RUST_FILES = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", ".cargo/config
 // which rejects its [target] table, so it is left out.
 local RUST_TOML = List("**/Cargo.toml", "rustfmt.toml", "clippy.toml", "deny.toml")
 local ECMA_FILES = List("**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}")
+local ASTRO_FILES = List("**/*.astro")
+local MDX_FILES = List("**/*.mdx")
+// Everything the documentation site is built or tested from.
+local DOCS_FILES =
+  List(
+    "documentation/**",
+    "CHANGELOG.md",
+    "Cargo.toml",
+    "dist-workspace.toml",
+    "src/cli.rs",
+  )
 local GENERATED_DATA = List("skills-lock.json")
 local ACTION_FILES =
   List(".github/workflows/**/*.{yml,yaml}", ".github/actions/**/action.{yml,yaml}")
@@ -156,7 +167,7 @@ local fileChecks = new Mapping<String, Step> {
     glob = RUST_TOML
   }
 
-  // TypeScript, JSON, YAML, and TOML. isentinel-lint and biome need the whole file
+  // TypeScript, Astro, JSON, YAML, and TOML. isentinel-lint and biome need the whole file
   // list in one process: each invocation repays ESLint's or Biome's startup cost.
   ["type-check"] {
     glob =
@@ -171,7 +182,7 @@ local fileChecks = new Mapping<String, Step> {
     }
   }
   ["isentinel-lint"] {
-    glob = ECMA_FILES + List("**/*.{json,jsonc,json5,yaml,yml,toml,css}")
+    glob = ECMA_FILES + ASTRO_FILES + List("**/*.{json,jsonc,json5,yaml,yml,toml,css}")
     exclude = GENERATED_DATA
     depends = List("type-check")
     batch = false
@@ -195,6 +206,24 @@ local fileChecks = new Mapping<String, Step> {
     }
     fix = new CommandSpec {
       command = "biome check --write --no-errors-on-unmatched {{files}}"
+      effect = "write"
+    }
+  }
+
+  // isentinel-lint leaves Markdown to others, so oxfmt formats MDX on its own.
+  ["oxfmt-mdx"] {
+    glob = MDX_FILES
+    batch = false
+    check = new CommandSpec {
+      command = new Command {
+        argv = List("node", "--run", "oxfmt", "--", "--check", "{{files}}")
+      }
+      effect = "read"
+    }
+    fix = new CommandSpec {
+      command = new Command {
+        argv = List("node", "--run", "oxfmt", "--", "{{files}}")
+      }
       effect = "write"
     }
   }
@@ -287,6 +316,18 @@ hooks {
         check = new CommandSpec {
           command = new Command {
             argv = List("cargo", "nextest", "run", "--locked", "--all-targets", "--no-tests=pass")
+          }
+          effect = "write"
+        }
+      }
+      // astro check, a build, and the docs tests. Too slow for every commit.
+      ["docs-check"] {
+        glob = DOCS_FILES
+        depends = List("cargo-test")
+        exclusive = true
+        check = new CommandSpec {
+          command = new Command {
+            argv = List("mise", "run", "docs:check")
           }
           effect = "write"
         }

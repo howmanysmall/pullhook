@@ -1,0 +1,14 @@
+{
+	"extends": ["../tsconfig.base.json", "astro/tsconfigs/strictest"],
+	"compilerOptions": {
+		"tsBuildInfoFile": "./node_modules/.tsbuildinfo",
+		"lib": ["ESNext", "DOM", "DOM.Iterable"],
+		"paths": {
+			"$components/*": ["./src/components/*"],
+			"$data/*": ["./src/data/*"],
+			"$utilities/*": ["./src/utilities/*"]
+		}
+	},
+	"include": [".astro/types.d.ts", "astro.config.ts", "vitest.config.ts", "src/**/*", "test/**/*"],
+	"exclude": ["dist", "node_modules"]
+}
