@@ -1,0 +1,30 @@
+---
+title: Config reference
+description: Every field in schema.json. These tables are generated from the schema when the site is built.
+---
+
+import ConfigTable from "$components/reference/config-table.astro";
+
+These tables cover every field in `schema.json`. The site generates them from the schema when it builds.
+
+## Top level
+
+<ConfigTable object="root" />
+
+## Rule
+
+<ConfigTable object="rule" />
+
+## Parallel group
+
+<ConfigTable object="group" />
+
+## The JSON Schema
+
+Point your editor at it with `$schema`, or write a local copy:
+
+```bash title="Terminal"
+pullhook schema --output .vscode/pullhook.schema.json
+```
+
+A parallel group can't also set the rule fields `changed`, `exclude`, `run`, `install`, or `runIfBaseMissing`.

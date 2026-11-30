@@ -1,0 +1,67 @@
+---
+import Search from "@astrojs/starlight/components/Search.astro";
+import SiteTitle from "@astrojs/starlight/components/SiteTitle.astro";
+import SocialIcons from "@astrojs/starlight/components/SocialIcons.astro";
+import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro";
+import { headerLinks } from "$data/navigation.ts";
+import { addBase, SITE_BASE } from "$data/site.ts";
+
+const currentPath = Astro.url.pathname.slice(SITE_BASE.length);
+---
+
+<div class="header">
+	<div class="title-wrapper sl-flex">
+		<SiteTitle />
+	</div>
+	<nav aria-label="Sections" class="site-nav sl-hidden md:sl-flex print:hidden">
+		{headerLinks.map(({ label, path, sections }) => (
+			<a
+				aria-current={sections.some((section) => currentPath.startsWith(section)) ? "page" : undefined}
+				href={addBase(path)}>
+				{label}
+			</a>
+		))}
+	</nav>
+	<div class="sl-flex print:hidden">
+		<Search />
+	</div>
+	<div class="sl-hidden md:sl-flex print:hidden right-group">
+		<div class="sl-flex social-icons">
+			<SocialIcons />
+		</div>
+		<ThemeSelect />
+	</div>
+</div>
+
+<style>
+	@layer starlight.core {
+		.header {
+			display: flex;
+			gap: var(--sl-nav-gap);
+			align-items: center;
+			justify-content: space-between;
+			height: 100%;
+		}
+
+		.title-wrapper {
+			min-width: 0;
+			padding: 0.25rem;
+			margin: -0.25rem;
+			overflow: clip;
+		}
+
+		.right-group,
+		.social-icons {
+			gap: 1rem;
+			align-items: center;
+		}
+
+		@media (min-width: 50rem) {
+			.header {
+				display: grid;
+				grid-template-columns: auto 1fr auto auto;
+				align-content: center;
+			}
+		}
+	}
+</style>

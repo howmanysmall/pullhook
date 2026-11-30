@@ -1,0 +1,18 @@
+---
+title: Exit codes
+description: Three codes, so a hook or a CI step can tell failure from misuse.
+---
+
+pullhook has three exit codes, so a hook or a CI step can tell failure from misuse.
+
+| Code | Meaning                                                               |
+| ---- | --------------------------------------------------------------------- |
+| `0`  | every command succeeded, nothing matched, or `--hook` skipped the run |
+| `1`  | something failed                                                      |
+| `2`  | invalid arguments                                                     |
+
+Exit 1 covers a failed command or config rule, an invalid or missing config, a missing diff base, ambiguous package
+managers, and a missing `--pattern` or `--install`. It also covers the opt-in checks: `--require-match` with an empty
+plan, `--require-existing` with no file, `--check` on a stale file, and `doctor --strict` with warnings.
+
+Exit 2 comes from argument parsing: an unknown flag, two flags that conflict, or a value that doesn't parse.

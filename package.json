@@ -6,6 +6,10 @@
 	"scripts": {
 		"biome": "biome",
 		"commitlint": "commitlint",
+		"docs:build": "pnpm --filter @pullhook/documentation run build",
+		"docs:check": "pnpm --filter @pullhook/documentation run check && node --run docs:build && pnpm --filter @pullhook/documentation run test:unit",
+		"docs:dev": "pnpm --filter @pullhook/documentation run dev",
+		"docs:preview": "pnpm --filter @pullhook/documentation run preview",
 		"eslint": "eslint",
 		"format": "bash -c 'a=$(bash scripts/get-defaults.sh \"$@\"); node --run biome -- check --fix $a && node --run oxfmt -- $a' _",
 		"format:check": "bash -c 'a=$(bash scripts/get-defaults.sh \"$@\"); node --run biome -- check --no-errors-on-unmatched $a && node --run oxfmt -- --no-error-on-unmatched-pattern --check $a' _",

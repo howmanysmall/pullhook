@@ -1,0 +1,18 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { REPOSITORY_URL } from "$data/site.ts";
+
+import { Content, getHeadings } from "../../../CHANGELOG.md";
+
+const releases = getHeadings().filter(({ depth }) => depth === 2);
+---
+
+<StarlightPage
+	frontmatter={{
+		description: "Every notable change to pullhook, as CHANGELOG.md records it.",
+		editUrl: `${REPOSITORY_URL}/edit/main/CHANGELOG.md`,
+		title: "Changelog",
+	}}
+	headings={releases}>
+	<div class="changelog"><Content /></div>
+</StarlightPage>

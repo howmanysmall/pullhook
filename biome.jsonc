@@ -382,6 +382,35 @@
 			"includes": ["**/*.{json,jsonc}", "!**/tsconfig*.json"]
 		},
 
+		// Documentation site.
+		{
+			"includes": ["documentation/**"],
+			"linter": {
+				"domains": { "astro": "all" }
+			}
+		},
+		{
+			"includes": ["documentation/src/**/*.astro"],
+			"javascript": { "globals": ["Fragment"] },
+			"linter": {
+				"domains": { "react": "none" },
+				"rules": {
+					// Prose in a documentation template is the content.
+					"style": { "noJsxLiterals": "off" }
+				}
+			}
+		},
+		{
+			// These restyle Starlight's markup across unrelated subtrees, where
+			// source order between selectors has no cascade effect.
+			"includes": ["documentation/src/styles/*.css"],
+			"linter": {
+				"rules": {
+					"style": { "noDescendingSpecificity": "off" }
+				}
+			}
+		},
+
 		// Scripts and tests.
 		{
 			"includes": ["scripts/**/*.{ts,tsx}"],

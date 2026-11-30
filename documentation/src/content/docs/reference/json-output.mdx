@@ -1,0 +1,62 @@
+---
+title: JSON output
+description: Commands that take --json print exactly one document on stdout, with a stable code on failure.
+---
+
+Every command accepts `--json` and prints exactly one document on stdout, with a stable code on failure.
+
+```bash title="Terminal"
+pullhook run --json | jq .status
+pullhook explain --all-matches --json
+```
+
+Tracing goes to stderr, so a pipe stays clean.
+
+## Shape
+
+| Field     | Value                                                |
+| --------- | ---------------------------------------------------- |
+| `status`  | `"ok"` or `"error"`                                  |
+| `code`    | a stable machine-readable code, or `null` on success |
+| `error`   | a short message                                      |
+| `details` | the cause chain and recovery hints, on errors        |
+
+Each command adds its own fields: the evaluated plan, execution results with captured output, and summary counts.
+
+`--hook` adds a `hook` object (`name`, `skipped`, and the `reason` it skipped); without `--hook` it is `null`. A
+skipped `pullhook run` reports `changedFilesSource: "hook-skipped"`. Errors can carry extra objects such as
+`packageManagerError`, `diffBaseError`, `configPathError`, or `unknownSelectors`.
+
+## Codes
+
+| Code                             | Meaning                                            |
+| -------------------------------- | -------------------------------------------------- |
+| `repository_not_found`           | not inside a git working tree                      |
+| `bare_repository`                | the repository has no working tree                 |
+| `diff_base_unavailable`          | no diff base could be resolved; pass `--base`      |
+| `diff_base_revision_not_found`   | `--base` does not name a usable commit             |
+| `diff_base_revision_error`       | `--base` does not name a usable commit             |
+| `diff_base_error`                | diffing against the base failed                    |
+| `invalid_pattern`                | a glob is invalid                                  |
+| `command_parse`                  | a command string could not be split into arguments |
+| `command_failed`                 | a command failed in the form without a subcommand  |
+| `command_env`                    | the changed-file lists could not be written        |
+| `package_manager_ambiguous`      | lock files for two managers                        |
+| `package_manager_not_found`      | no supported package manager                       |
+| `missing_required_argument`      | neither `--pattern` nor `--install`                |
+| `json_debug_conflict`            | `--json` combined with `--debug`                   |
+| `config_missing`                 | no config file                                     |
+| `config_parse`                   | the config could not be parsed                     |
+| `config_validation`              | the config is invalid                              |
+| `config_path_missing`            | the `--config` path does not exist                 |
+| `config_path_unsupported_format` | the `--config` path has an unsupported format      |
+| `config_path_missing_extension`  | the `--config` path has no extension               |
+| `changed_files_file`             | a `--changed-files-file` could not be read         |
+| `unknown_selector`               | a `--rule` selector does not exist                 |
+| `no_rules_matched`               | `--require-match` with an empty plan               |
+| `config_rule_failed`             | a config rule failed during `run`                  |
+| `init_refusing_overwrite`        | `init` would overwrite a config without `--force`  |
+| `schema_out_of_date`             | `schema --check` found a stale file                |
+| `completion_out_of_date`         | `completion --check` found a stale file            |
+| `doctor_blocking_issues`         | `doctor` found errors                              |
+| `doctor_warnings`                | `doctor --strict` found warnings                   |

@@ -1,0 +1,15 @@
+---
+interface Props {
+	readonly isLead?: boolean | undefined;
+	readonly label: string;
+	readonly value?: number | string | undefined;
+}
+
+const { isLead = false, label, value } = Astro.props;
+---
+
+<div class:list={["readout", { "readout--lead": isLead }]}>
+	<dt>{label}</dt>
+	<dd>{value === undefined ? <slot name="value" /> : value}</dd>
+	<dd class="readout-note"><slot /></dd>
+</div>

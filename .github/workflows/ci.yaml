@@ -46,6 +46,30 @@ jobs:
 
     timeout-minutes: 10
 
+  # Mirrors `mise run docs:check`: astro check, the build, and tests that
+  # compare the command reference with the binary.
+  documentation:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust toolchain
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-key: documentation
+          tools: node pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check documentation
+        run: mise run docs:check
+
+    timeout-minutes: 20
+
   # Mirrors `mise run rust:doc`.
   rust-doc:
     runs-on: ubuntu-24.04

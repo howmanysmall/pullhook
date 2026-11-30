@@ -1,0 +1,22 @@
+---
+title: pullhook schema
+description: Prints or writes the config JSON Schema, or checks that a copy is current.
+---
+
+import FlagTable from "$components/reference/flag-table.astro";
+
+`schema` prints or writes the config JSON Schema, or checks that a copy is current.
+
+```bash title="Terminal"
+pullhook schema
+pullhook schema --output .vscode/pullhook.schema.json
+pullhook schema --check --output .vscode/pullhook.schema.json
+```
+
+`--check` compares JSON values, so a formatter that rewrites the file doesn't make it out of date.
+
+## Options
+
+<FlagTable command="schema" />
+
+`--check` requires `--output`. `--json` and `--quiet` require `--check`.

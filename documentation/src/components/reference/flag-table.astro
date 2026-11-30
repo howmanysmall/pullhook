@@ -1,0 +1,36 @@
+---
+import { commandFlags } from "$data/cli.ts";
+
+import type { CommandName } from "$data/cli.ts";
+
+interface Props {
+	readonly command: CommandName;
+}
+
+const flags = commandFlags[Astro.props.command];
+---
+
+<table class="reference-table">
+		<thead>
+			<tr>
+				<th scope="col">Flag</th>
+				<th scope="col">What it does</th>
+				<th scope="col" class="fallback">Default</th>
+			</tr>
+		</thead>
+		<tbody>
+			{flags.map((entry) => (
+				<tr>
+					<th scope="row">
+						<code>
+							{"short" in entry && `${entry.short}, `}
+							{entry.flag}
+							{"value" in entry && ` ${entry.value}`}
+						</code>
+					</th>
+					<td>{entry.description}</td>
+					<td class="fallback">{"fallback" in entry ? entry.fallback : "none"}</td>
+				</tr>
+			))}
+		</tbody>
+</table>

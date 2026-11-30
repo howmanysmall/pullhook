@@ -1,0 +1,35 @@
+---
+title: Output
+description: When output streams, when it is captured, and how to change its styling.
+---
+
+Text output goes to stdout, and failure reports go to stderr.
+
+## Streaming and capture
+
+| Situation                                                                               | Command output                                                 |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| one command at a time: a single matched directory, `--once`, `--install`, or `--jobs 1` | streams live under its label, so a long install shows progress |
+| several directories in parallel                                                         | captured, then printed in task order so it never interleaves   |
+| `--json`                                                                                | always captured, inside one JSON document                      |
+| `--debug`                                                                               | streams everything, with logs on stderr                        |
+
+Commands never read pullhook's stdin.
+
+## Styling
+
+Styling follows `--render auto|always|never`, `--no-color`, `NO_COLOR`, `CLICOLOR`, and `CLICOLOR_FORCE`.
+
+## A failure
+
+A failed command prints its block on stdout and a report on stderr:
+
+```text title="stderr"
+[error] task failed
+cwd: packages/a
+command: npm install
+status: exit code 1
+error: 1 task(s) failed
+```
+
+See [exit codes](/pullhook/reference/exit-codes/).

@@ -1,0 +1,12 @@
+---
+interface Props {
+	readonly value: number;
+}
+
+const numeral = String(Astro.props.value);
+// Plex Mono's dotted zero muddies under the halo, so a numeral with a zero
+// prints in Plex Sans instead.
+const isSans = numeral.includes("0");
+---
+
+<span class:list={["overprint", { "overprint--sans": isSans }]} data-value={numeral}>{numeral}</span>

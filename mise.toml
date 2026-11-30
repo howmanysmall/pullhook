@@ -55,6 +55,22 @@ git commit --signoff --message "${usage_message?}" --no-verify
 description = "Checks that the generated release workflow matches dist-workspace.toml."
 run = "dist generate --mode ci --check"
 
+[tasks."docs:build"]
+description = "Builds the documentation site into documentation/dist."
+run = "node --run docs:build"
+
+[tasks."docs:check"]
+description = "Type-checks, builds, and tests the documentation site."
+run = "node --run docs:check"
+
+[tasks."docs:deploy"]
+description = "Redeploys the documentation site from main."
+run = "gh workflow run docs.yml --ref main"
+
+[tasks."docs:dev"]
+description = "Serves the documentation site with live reload."
+run = "node --run docs:dev"
+
 [tasks."rust:build"]
 description = "Builds pullhook."
 run = "cargo build --locked"

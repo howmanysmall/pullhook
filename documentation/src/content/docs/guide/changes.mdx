@@ -1,0 +1,53 @@
+---
+title: How changes are detected
+description: pullhook compares the commit before the pull with HEAD, then matches the changed paths against your globs. The base it picks decides what counts as changed.
+---
+
+pullhook compares the commit before the pull with `HEAD`, then matches the changed paths against your globs. The base it
+picks decides what counts as changed.
+
+```bash title="Terminal"
+git diff --name-only HEAD@{1} HEAD
+pullhook run --dry-run
+```
+
+pullhook reads the repository itself (through [gix](https://github.com/GitoxideLabs/gitoxide)) rather than calling the
+git CLI. The first command above is the equivalent diff.
+
+## The base, in order
+
+`--base <rev>` wins when you pass it. Otherwise pullhook takes the first usable candidate:
+
+| Candidate   | What it is                                                                      | Order  |
+| ----------- | ------------------------------------------------------------------------------- | ------ |
+| `HEAD@{1}`  | `HEAD` before the last update: a merge or fast-forward pull, or a branch switch | first  |
+| `ORIG_HEAD` | the tip before a rebase or merge                                                | second |
+| `HEAD~1`    | for fresh or shallow clones without history                                     | last   |
+
+A candidate whose objects are missing, as in a shallow clone, is skipped too.
+
+### After a rebase
+
+Right after a rebase, a candidate equal to `HEAD` is skipped, so `ORIG_HEAD` (the pre-rebase tip) is used. A rebase
+leaves `HEAD` reflog entries that already point at the new `HEAD`, which would otherwise hide every upstream change.
+
+Other moves that keep the commit, like `git checkout -b`, `git stash`, or `git reset --hard HEAD`, still report no
+changes. Skipping there would run your commands again for an old pull.
+
+## Changed files
+
+Changed files follow `git diff --name-only <base> HEAD`. A renamed file reports its new path, and a deleted file still
+counts as changed.
+
+:::note
+`run` and `explain` can evaluate paths that did not come from a pull, through `--changed-file`,
+`--changed-files-file`, or `--changed-files-stdin`. An empty list means nothing changed; it does not fall back to git.
+:::
+
+## Where commands run
+
+By default each command runs in the directory of every matched file, and each directory runs once even when several of
+its files matched. Running `npm install` twice in one directory would only race with itself. A directory the pull
+deleted is reported as skipped, not failed.
+
+With `--once`, the command runs one time from the repository root. Config rules always run from the root.

@@ -1,0 +1,22 @@
+---
+title: pullhook completion
+description: Generates shell completion scripts for bash, zsh, fish, elvish, and PowerShell.
+---
+
+import FlagTable from "$components/reference/flag-table.astro";
+
+`completion` generates shell completion scripts for bash, zsh, fish, elvish, and PowerShell.
+
+```bash title="Terminal"
+pullhook completion bash > ~/.local/share/bash-completion/completions/pullhook
+pullhook completion zsh > "${fpath[1]}/_pullhook"
+pullhook completion fish > ~/.config/fish/completions/pullhook.fish
+```
+
+The one argument is the shell: `bash`, `elvish`, `fish`, `powershell`, or `zsh`.
+
+## Options
+
+<FlagTable command="completion" />
+
+`--check` requires `--output`. `--json` and `--quiet` require `--check`.

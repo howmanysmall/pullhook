@@ -1,0 +1,28 @@
+---
+title: pullhook doctor
+description: Checks that the repository, config, diff base, and install detection are ready.
+---
+
+import FlagTable from "$components/reference/flag-table.astro";
+
+`doctor` checks that the repository, config, diff base, and install detection are ready.
+
+```bash title="Terminal"
+pullhook doctor
+pullhook doctor --strict
+```
+
+## Checks
+
+| Check             | Warns when                               | Fails when                                   |
+| ----------------- | ---------------------------------------- | -------------------------------------------- |
+| repository        | never                                    | never                                        |
+| config            | no config file exists                    | the config is invalid, or discovery fails    |
+| diff base         | no automatic base exists                 | git history can't be read                    |
+| install detection | no supported package manager files exist | lock files are ambiguous, or detection fails |
+
+Warnings exit 0 unless you pass `--strict`.
+
+## Options
+
+<FlagTable command="doctor" />

@@ -27,7 +27,8 @@ source-tarball = false
 checksum = "false"
 # Which actions to run on pull requests
 pr-run-mode = "skip"
-# Replace the CHANGELOG.md notes in the release body with communique's (.github/workflows/release-notes.yml)
-post-announce-jobs = ["./release-notes"]
-# communique edits the release, so its job needs write access to it
-github-custom-job-permissions = { release-notes = { contents = "write" } }
+# Replace the CHANGELOG.md notes in the release body with communique's (.github/workflows/release-notes.yml), and
+# publish the documentation for the released version (.github/workflows/docs.yml)
+post-announce-jobs = ["./release-notes", "./docs"]
+# communique edits the release, so its job needs write access to it. The docs job deploys to GitHub Pages.
+github-custom-job-permissions = { release-notes = { contents = "write" }, docs = { contents = "read", pages = "write", id-token = "write" } }

@@ -1,0 +1,128 @@
+---
+import FileMap from "$components/home/file-map.astro";
+import HookFiles from "$components/home/hook-files.astro";
+import LinkList from "$components/home/link-list.astro";
+import Overprint from "$components/home/overprint.astro";
+import Readout from "$components/home/readout.astro";
+import SectionRow from "$components/home/section-row.astro";
+import InstallTabs from "$components/install-tabs.astro";
+import { examplePullTotals } from "$data/file-map.ts";
+import { targetCount, targetSummary, version } from "$data/release.ts";
+import { addBase, REPOSITORY_URL } from "$data/site.ts";
+
+const nextLinks = [
+	{
+		description: "Install, hook setup, and the first pull that runs something.",
+		href: addBase("/introduction/"),
+		label: "Guide",
+	},
+	{
+		description: "run, explain, validate, doctor, schema, and init.",
+		href: addBase("/reference/pullhook/"),
+		label: "Reference",
+	},
+	{ description: "Rules, globs, failText, and the JSON Schema.", href: addBase("/config/"), label: "Config" },
+	{ description: "What changed, and how to upgrade from 1.x.", href: addBase("/changelog/"), label: "Changelog" },
+];
+---
+
+<div class="home">
+	<section class="hero-splash note-row note-row--readouts not-content">
+		<div class="note-margin">
+			<h2>After the pull</h2>
+			<p>
+				pullhook reads the paths a pull changed, matches them against your globs, and runs the command only then.
+				Version {version}, MIT licensed.
+			</p>
+		</div>
+		<div class="note-body">
+			<h1 class="hero-title" id="_top">Run after the pull, not after every pull.</h1>
+			<p class="hero-subtitle">
+				A git hook that runs installs, builds, and tests only when the pull touched what they depend on. One binary,
+				both hooks, no shell unless you ask.
+			</p>
+			<InstallTabs />
+			<div class="hero-actions">
+				<a class="hero-cta hero-cta--primary" href={addBase("/hook-setup/")}>Set up the hooks</a>
+				<a class="hero-cta hero-cta--ghost" href={addBase("/guide/changes/")}>or read how a pull is read</a>
+			</div>
+		</div>
+		<dl class="readouts">
+			<Readout isLead={true} label="Git hooks to install">
+				<Overprint slot="value" value={2} />
+				post-merge and post-rewrite. A rebase pull runs the second, so install both.
+			</Readout>
+			<Readout label="Package managers" value={7}>
+				npm, yarn, pnpm, bun, deno, vlt, and aube. The one package.json declares wins.
+			</Readout>
+			<Readout label="Shells, unless asked" value={0}>
+				Commands are split into arguments. Pass <span class="flag">--shell</span> for pipes, &&, and globs.
+			</Readout>
+		</dl>
+	</section>
+
+	<SectionRow heading="One pull">
+		<p slot="note">
+			fig. 1 — an example pull that touched three packages and the docs. Each cell is a changed path; a filled cell
+			also matched, so its directory ran. A match is what makes the command run, not the pull alone.
+		</p>
+		<FileMap />
+		<div class="figure-links">
+			<a class="figure-link" href={addBase("/guide/changes/")}>See how the base is chosen</a>
+		</div>
+		<Fragment slot="readouts">
+			<Readout label="Changed" value={examplePullTotals.changed}>
+				Every path the pull brought, renames reporting their new name and deletes still counting.
+			</Readout>
+			<Readout label="Matched" value={examplePullTotals.matched}>
+				The changed paths that matched a glob. These are the ones that make a command run.
+			</Readout>
+			<Readout label="Directories run" value={examplePullTotals.directoriesRun}>
+				Each matched directory runs once, in parallel up to <span class="flag">--jobs</span>.
+			</Readout>
+		</Fragment>
+	</SectionRow>
+
+	<SectionRow heading="Both hooks">
+		<p slot="note">
+			fig. 2 — a merge or fast-forward runs post-merge. A rebase pull runs post-rewrite instead, so the same command
+			goes in both files.
+		</p>
+		<HookFiles />
+		<p class="text-note">
+			Make both executable with chmod +x. With hk, add both as checks in hk.pkl; <span class="flag">--hook</span> reads
+			the reflog either way.
+		</p>
+		<div class="figure-links">
+			<a class="figure-link" href={addBase("/hook-setup/")}>Read the hook setup</a>
+		</div>
+		<Fragment slot="readouts">
+			<Readout label="Exit code when the hook brought nothing" value={0}>
+				pullhook prints one line and stops. It reads the reflog, so hook managers that pass no arguments still work.
+			</Readout>
+			<Readout label="Diff bases, in order" value={3}>
+				HEAD@{"{1}"}, ORIG_HEAD, HEAD~1. The first usable one wins; after a rebase, a base equal to HEAD is skipped.
+			</Readout>
+		</Fragment>
+	</SectionRow>
+
+	<SectionRow heading="Where next">
+		<p slot="note">
+			The guide teaches the pull, the reference lists every flag, config holds the rules, and the changelog keeps the
+			history.
+		</p>
+		<LinkList links={nextLinks} />
+		<Fragment slot="readouts">
+			<Readout label="Version" value={version}>The version in Cargo.toml when these pages were built.</Readout>
+			<Readout label="Release targets" value={targetCount}>{targetSummary}.</Readout>
+		</Fragment>
+	</SectionRow>
+
+	<section class="footnote-band not-content">
+		<p class="footnote-label">Local</p>
+		<p class="footnote-text">
+			pullhook reads your repository and runs your commands. Nothing is sent anywhere. MIT licensed; the source lives
+			at <a href={REPOSITORY_URL}>howmanysmall/pullhook</a>.
+		</p>
+	</section>
+</div>

@@ -1,0 +1,40 @@
+---
+title: Patterns
+description: globset syntax, plus bash extglobs and a leading ! for negation.
+---
+
+Patterns match paths relative to the repository root. They use [globset](https://docs.rs/globset) syntax, with a few
+additions that bring them closer to [picomatch](https://github.com/micromatch/picomatch), which `git-pull-run` users
+will know.
+
+| Syntax               | Matches                                             |
+| -------------------- | --------------------------------------------------- |
+| `*`                  | anything within one path segment, dotfiles included |
+| `**`                 | any number of path segments                         |
+| `+(a\|b)`, `@(a\|b)` | bash extglobs: one or more, or exactly one          |
+| `*(a\|b)`, `?(a\|b)` | zero or more, or at most one                        |
+| `!(a\|b)`            | anything except these                               |
+| `!pattern`           | a leading `!` negates the whole pattern             |
+| `./pattern`          | a leading `./` is ignored                           |
+
+```bash title="Terminal"
+pullhook --pattern "packages/*/package.json" --command "npm install"
+pullhook --pattern '!*.md' --command "cargo test"
+```
+
+:::note
+Unlike picomatch's default, `*` also matches dotfiles. Extglobs can't be nested, and a pattern that expands into more
+than 256 globs is an error.
+:::
+
+## Negation in config files
+
+In a config rule's `changed` list, `!` entries are exclusions, as in
+[lint-staged](https://github.com/lint-staged/lint-staged):
+
+```json title="pullhook.json"
+{ "name": "build", "changed": ["src/**", "!src/generated/**"], "run": "npm run build" }
+```
+
+That means `src/**` minus generated files. A list of only `!` entries matches every file except those. Without this
+rule, OR-ing a negated entry with the others would match almost everything.

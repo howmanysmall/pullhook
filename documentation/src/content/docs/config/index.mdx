@@ -1,0 +1,74 @@
+---
+title: Config mode
+description: Named rules, run from the repository root when changed files match their globs.
+---
+
+Config mode runs named rules from the repository root when changed files match their globs.
+
+```bash title="Terminal"
+pullhook init
+pullhook run
+```
+
+`init` takes `--format json|jsonc|yaml|toml`. pullhook looks for exactly one of `pullhook.json`, `pullhook.jsonc`,
+`pullhook.yaml`, `pullhook.toml`, or the same names with a leading dot. `--config <path>` points elsewhere. JSON5 and
+`.yml` are not supported.
+
+## An example
+
+```json title="pullhook.json"
+{
+	"$schema": "https://raw.githubusercontent.com/howmanysmall/pullhook/main/schema.json",
+	"onFailure": "stop",
+	"rules": [
+		{ "name": "install dependencies", "install": true },
+		{
+			"name": "build generated assets",
+			"changed": ["src/generated/**", "package.json"],
+			"exclude": "src/generated/README.md",
+			"run": "npm run build:generated",
+			"failText": "{red.bold {rule} failed}. Try {cyan {command}} from {cwd}."
+		},
+		{
+			"name": "independent checks",
+			"jobs": 2,
+			"parallel": [
+				{ "name": "typecheck", "changed": ["src/**/*.ts", "tsconfig.json"], "run": "npm run typecheck" },
+				{ "name": "unit tests", "changed": ["src/**/*.rs", "Cargo.toml"], "run": "cargo test" }
+			]
+		}
+	]
+}
+```
+
+## Rules
+
+- A rule runs when any `changed` pattern matches a path that no `exclude` pattern matches. Both take a string or a list.
+- `!` entries in `changed` are [exclusions](/pullhook/guide/patterns/#negation-in-config-files).
+- `install: true` uses the same [detection and watched files](/pullhook/guide/package-managers/) as `--install`. Such
+  a rule can't also set `run` or `changed`.
+- `runIfBaseMissing: true` runs the rule when no diff base exists, for example in a fresh clone.
+
+## Groups and failure
+
+`parallel` groups run their rules concurrently, up to `jobs`. Top-level entries run in order and stop at the first
+failure. With `"onFailure": "continue"`, later entries still run, and the exit code is non-zero at the end.
+
+## Failure text
+
+`failText` prints when a rule or group fails. It takes the placeholders `{rule}`, `{command}`, `{cwd}`, and
+`{exitCode}`, plus chalk-style blocks such as `{bold text}` and `{red.bold text}`.
+
+| Kind       | Styles                                                                                |
+| ---------- | ------------------------------------------------------------------------------------- |
+| color      | `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `gray`, `grey` |
+| background | `bgBlack`, `bgRed`, `bgGreen`, `bgYellow`, `bgBlue`, `bgMagenta`, `bgCyan`, `bgWhite` |
+| weight     | `bold`, `dim`, `italic`, `underline`                                                  |
+
+## Checking a config
+
+```bash title="Terminal"
+pullhook validate                # is the config valid?
+pullhook explain --all-matches   # why did each rule match, or not?
+pullhook doctor --strict         # repository, config, diff base, and install detection
+```

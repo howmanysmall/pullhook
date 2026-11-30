@@ -1,0 +1,18 @@
+---
+interface Props {
+	readonly links: ReadonlyArray<{ readonly description: string; readonly href: string; readonly label: string }>;
+}
+
+const { links } = Astro.props;
+---
+
+<ul class="link-rows">
+	{links.map(({ description, href, label }) => (
+		<li>
+			<a class="link-row" href={href}>
+				<span class="link-row-title">{label}</span>
+				<span class="link-row-desc">{description}</span>
+			</a>
+		</li>
+	))}
+</ul>

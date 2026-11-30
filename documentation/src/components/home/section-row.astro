@@ -1,0 +1,16 @@
+---
+interface Props {
+	readonly heading: string;
+}
+
+const { heading } = Astro.props;
+---
+
+<section class="note-row note-row--readouts not-content">
+	<div class="note-margin">
+		<h2>{heading}</h2>
+		<slot name="note" />
+	</div>
+	<div class="note-body"><slot /></div>
+	<dl class="readouts"><slot name="readouts" /></dl>
+</section>

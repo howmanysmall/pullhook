@@ -1,0 +1,48 @@
+---
+title: Upgrading from 1.x
+description: 2.0 removes the CLI surface that only described the CLI itself, and changes how a few things behave.
+---
+
+2.0 removes the CLI surface that only described the CLI itself, and changes how a few things behave.
+
+## Reinstall
+
+The Homebrew formula is no longer published, and the npm installer package is gone. It was never on the npm registry.
+Use one of the [current install methods](/pullhook/install/).
+
+## Removed commands
+
+The catalog subcommands `shells`, `formats`, `managers`, `categories`, `examples`, `commands`, and `codes` are gone.
+`--help`, these pages, and `--json` output cover the same ground.
+
+## Removed flags
+
+Every `--*-only` output flag is gone, along with `rules --markdown`. Use `--json` with `jq`:
+
+| Removed                                               | Replacement                                                                        |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `run/explain --summary-only`                          | `--json \| jq .summary`                                                            |
+| `run/explain --commands-only`                         | `--dry-run --json \| jq -r '.entries[] \| .. \| .command? // empty'`               |
+| `run/explain --changed-files-only`                    | `--json \| jq -r '.changedFiles[]'`                                                |
+| `run/explain --matched-files-only`                    | `--json \| jq -r '.matchedFiles[]'`                                                |
+| `run/explain --matched-rules-only`                    | `--json \| jq -r '.entries[] \| .. \| select(.status? == "match") \| .name'`       |
+| `rules --names-only`, `--count-only`                  | `rules --json \| jq -r '.selectors[]'`, `jq '.selectors \| length'`                |
+| `rules --commands-only` and the other `rules` filters | `rules --json \| jq '.commands'` (or `.patterns`, `.excludePatterns`, `.failText`) |
+| `config --path-only` and friends                      | `config --json \| jq -r .path` (or `.format`, `.exists`, `.source`)                |
+| `validate --path-only`                                | `validate --json \| jq -r .path`                                                   |
+| `doctor --checks-only`, `--codes-only`                | `doctor --json \| jq '.checks'`                                                    |
+| `init --dry-run --path-only` and friends              | `init --dry-run --json \| jq -r .path` (or `.format`, `.action`)                   |
+
+## Behavior changes
+
+- Each task directory runs once, even when several of its files matched. `--unique-cwd` is accepted but does nothing.
+- Matched directories the pull deleted are reported as skipped instead of failing the run.
+- A single command's output streams live.
+- Commands no longer read pullhook's stdin.
+- A leading `!` negates a pattern, and a leading `./` is ignored. Both used to match nothing.
+- `--install` only detects a package manager when an install-related file changed, and the manager `package.json`
+  declares now wins.
+- `--debug` logs go to stderr.
+
+Replace a `git reflog … | grep '(finish)'` guard in your hooks with [`--hook`](/pullhook/hook-setup/). The
+[changelog](/pullhook/changelog/) has the complete list, including fixes.

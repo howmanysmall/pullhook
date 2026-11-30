@@ -1,0 +1,21 @@
+---
+title: pullhook init
+description: Writes a starter config file.
+---
+
+import FlagTable from "$components/reference/flag-table.astro";
+
+`init` writes a starter config file.
+
+```bash title="Terminal"
+pullhook init
+pullhook init --format yaml
+pullhook init --dry-run --json
+```
+
+Without `--output`, it writes to the repository root. It refuses to overwrite an existing file unless you pass
+`--force`, which keeps the existing file's format.
+
+## Options
+
+<FlagTable command="init" />

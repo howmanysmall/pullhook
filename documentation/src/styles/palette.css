@@ -1,0 +1,25 @@
+/*
+ * Rigging, pullhook's palette. Mirrors the `pullhook` variables in the Figma file and
+ * anna-design's `palettes/pullhook.md`; change them together.
+ */
+
+:root {
+	--manila: #7d5600; /* focus, links */
+	--harbor: #1f5d7a; /* changed paths */
+	--rubine: #9c2f4a; /* matched paths */
+	--chalk: #f2d06b; /* overprint only */
+	--mint: #a8dcc4; /* overprint only */
+	--focus: var(--manila);
+	--data-1: var(--harbor);
+	--data-2: var(--rubine);
+	--riso-a: var(--chalk);
+	--riso-b: var(--mint);
+}
+
+:root[data-theme="dark"] {
+	--manila: #d9a93f;
+	--harbor: #7fb8d4;
+	--rubine: #f08aa0;
+	--chalk: #8a6d1a;
+	--mint: #2f6b57;
+}

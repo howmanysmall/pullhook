@@ -1,0 +1,39 @@
+---
+title: pullhook
+description: The form without a subcommand, with the flags git-pull-run users know.
+---
+
+import FlagTable from "$components/reference/flag-table.astro";
+
+This is the form without a subcommand, with the flags `git-pull-run` users know.
+
+```bash title="Terminal"
+pullhook --pattern "**/*.rs" --command "cargo test"
+pullhook --install --hook post-merge
+```
+
+It needs either `--pattern` or `--install`.
+
+## Options
+
+<FlagTable command="pullhook" />
+
+- `--install` implies `--once`, and can't be combined with `--pattern` or `--command`.
+- `--command` is split into arguments without a shell. Pass `--shell` for pipes, `&&`, redirects, and globs.
+- `--script` runs `npm run-script <script>`.
+
+## Examples
+
+```bash title="Terminal"
+# Reinstall in every package whose lockfile changed
+pullhook --pattern "packages/*/package-lock.json" --command "npm install"
+
+# Run once from the repository root if any of them changed
+pullhook --pattern "packages/*/package-lock.json" --command "npm install" --once
+
+# Shell features need --shell
+pullhook --pattern "migrations/**" --command "make migrate && make seed" --shell
+
+# Limit parallel work
+pullhook --pattern "packages/*/package-lock.json" --command "npm install" --jobs 4
+```

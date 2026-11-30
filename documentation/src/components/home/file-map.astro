@@ -1,0 +1,158 @@
+---
+import { examplePull, examplePullTotals } from "$data/file-map.ts";
+
+const { changed, matched } = examplePullTotals;
+---
+
+<div class="file-map">
+	<ul class="figure-legend">
+		<li class="legend-item"><span class="chip chip--changed" aria-hidden="true"></span>changed, no match · {changed - matched}</li>
+		<li class="legend-item"><span class="chip chip--matched" aria-hidden="true"></span>matched, ran · {matched}</li>
+	</ul>
+	<div class="map">
+		<div class="row row--head" aria-hidden="true">
+			<span>directory</span>
+			<span class="track">changed paths</span>
+			<span class="counts">changed · matched</span>
+		</div>
+		<ul class="rows">
+			{examplePull.map(({ directory, paths }) => {
+				const matchedCount = paths.filter(Boolean).length;
+				return (
+					<li class="row">
+						<span>{directory}</span>
+						<span class="track" aria-hidden="true">
+							{paths.map((isMatched) => (
+								<span class:list={["cell", isMatched ? "cell--matched" : "cell--changed"]} />
+							))}
+						</span>
+						<span class="counts">
+							<span aria-hidden="true">
+								{paths.length} · {matchedCount}
+							</span>
+							<span class="sr-only">
+								{paths.length} changed, {matchedCount} matched
+							</span>
+						</span>
+					</li>
+				);
+			})}
+		</ul>
+		<p class="caption">One run per directory with a match. A directory the pull deleted is skipped, not failed.</p>
+	</div>
+</div>
+
+<style>
+	ul {
+		padding: 0;
+		margin: 0;
+		list-style: none;
+	}
+
+	.file-map {
+		container-type: inline-size;
+		font-family: var(--font-mono);
+		font-size: 0.75rem;
+		line-height: 1rem;
+	}
+
+	.figure-legend {
+		margin-bottom: 1rem;
+	}
+
+	.chip {
+		box-sizing: border-box;
+		width: 0.75rem;
+		height: 0.75rem;
+	}
+
+	.chip--changed,
+	.cell--changed {
+		border: 1.5px solid var(--data-1);
+	}
+
+	.chip--matched,
+	.cell--matched {
+		background: var(--data-2);
+	}
+
+	.map {
+		padding: 0.75rem 1rem;
+		background: var(--well);
+		border: 1px solid var(--rule);
+	}
+
+	.row {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 0.375rem 0.75rem;
+		align-items: center;
+		padding-block: 0.625rem;
+		margin: 0;
+		color: var(--ink);
+	}
+
+	.rows > li + li {
+		border-top: 1px solid var(--rule);
+	}
+
+	.row--head {
+		display: none;
+		color: var(--ink-3);
+	}
+
+	.track {
+		display: flex;
+		grid-row: 2;
+		grid-column: 1 / -1;
+		gap: 0.25rem;
+	}
+
+	.cell {
+		box-sizing: border-box;
+		flex: 0 1 1.25rem;
+		height: 1rem;
+	}
+
+	/* Forced colors drop backgrounds, so the filled cells need a fill that survives. */
+	@media (forced-colors: active) {
+		.chip--matched,
+		.cell--matched {
+			background: CanvasText;
+		}
+	}
+
+	.counts {
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.caption {
+		margin: 0.625rem 0 0;
+		color: var(--ink-3);
+	}
+
+	@container (min-width: 30rem) {
+		.row {
+			grid-template-columns: 6.875rem minmax(0, 1fr) 8.75rem;
+			min-height: 2.75rem;
+			padding-block: 0.5rem;
+		}
+
+		.row--head {
+			display: grid;
+			min-height: 0;
+			padding-block: 0 0.25rem;
+		}
+
+		.track {
+			grid-row: auto;
+			grid-column: auto;
+		}
+
+		.cell {
+			flex-basis: 5rem;
+			height: 1.25rem;
+		}
+	}
+</style>

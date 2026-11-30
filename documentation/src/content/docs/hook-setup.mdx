@@ -1,0 +1,71 @@
+---
+title: Hook setup
+description: Install pullhook in both post-merge and post-rewrite, because a rebase pull only runs the second.
+---
+
+import { TabItem, Tabs } from "@astrojs/starlight/components";
+
+`git pull` runs `post-merge` after a merge or fast-forward. A rebase pull (`git pull --rebase`, or
+`pull.rebase=true`) that replays local commits runs `post-rewrite` instead, so pullhook belongs in both.
+
+## Plain git hooks
+
+<Tabs>
+<TabItem label="post-merge">
+
+```sh title=".git/hooks/post-merge" wrap
+#!/usr/bin/env sh
+pullhook --install --hook post-merge --message "Dependency files changed. Running install..."
+```
+
+</TabItem>
+<TabItem label="post-rewrite">
+
+```sh title=".git/hooks/post-rewrite" wrap
+#!/usr/bin/env sh
+pullhook --install --hook post-rewrite --message "Dependency files changed. Running install..."
+```
+
+</TabItem>
+</Tabs>
+
+Make both executable:
+
+```bash title="Terminal"
+chmod +x .git/hooks/post-merge .git/hooks/post-rewrite
+```
+
+## With hk
+
+[hk](https://hk.jdx.dev) takes the same two commands in `hk.pkl`:
+
+```pkl title="hk.pkl"
+hooks {
+  ["post-merge"] {
+    steps {
+      ["pullhook"] { check = "pullhook --install --hook post-merge" }
+    }
+  }
+  ["post-rewrite"] {
+    steps {
+      ["pullhook"] { check = "pullhook --install --hook post-rewrite" }
+    }
+  }
+}
+```
+
+## What `--hook` skips
+
+Git fires both hooks for some operations that bring in nothing. `--hook` makes pullhook do nothing then: it prints one
+line and exits 0.
+
+| Hook           | Runs after                                                     | Skips                                  |
+| -------------- | -------------------------------------------------------------- | -------------------------------------- |
+| `post-merge`   | a pull or merge, including a rebase pull with no local commits | squash merges, which don't move `HEAD` |
+| `post-rewrite` | a rebase, including `git pull --rebase` with local commits     | `git commit --amend`                   |
+
+It reads the `HEAD` reflog and ignores git's hook arguments. Hook managers such as hk don't pass those arguments to
+steps, so a check built on them would break there. Without a readable reflog, the hook runs as if `--hook` weren't
+set.
+
+`pullhook run` takes the same flag. `--hook` can't be combined with `--base`.

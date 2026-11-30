@@ -1,0 +1,33 @@
+---
+import { getConfigFields } from "$data/config-fields.ts";
+
+import type { ConfigObject } from "$data/config-fields.ts";
+
+interface Props {
+	readonly object: ConfigObject;
+}
+
+const fields = getConfigFields(Astro.props.object);
+---
+
+<table class="reference-table">
+		<thead>
+			<tr>
+				<th scope="col">Field</th>
+				<th scope="col">What it does</th>
+				<th scope="col" class="fallback">Default</th>
+			</tr>
+		</thead>
+		<tbody>
+			{fields.map(({ description, fallback, isRequired, name, type }) => (
+				<tr>
+					<th scope="row">
+						<code>{name}</code>
+						<span class="type">{type}</span>
+					</th>
+					<td>{description}</td>
+					<td class="fallback">{isRequired ? "required" : fallback}</td>
+				</tr>
+			))}
+		</tbody>
+</table>
