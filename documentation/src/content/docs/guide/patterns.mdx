@@ -17,7 +17,7 @@ will know.
 | `!pattern`           | a leading `!` negates the whole pattern             |
 | `./pattern`          | a leading `./` is ignored                           |
 
-```bash title="Terminal"
+```bash
 pullhook --pattern "packages/*/package.json" --command "npm install"
 pullhook --pattern '!*.md' --command "cargo test"
 ```

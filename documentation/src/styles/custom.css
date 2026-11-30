@@ -766,7 +766,105 @@ main:has(.note-row) .sl-container {
 	}
 }
 
+.hero-splash.note-row {
+	padding-top: clamp(2.5rem, 6vw, 4rem);
+}
+
+.hero-splash .hero-title {
+	font-size: clamp(2.5rem, 4.5vw, 3.25rem);
+	line-height: 1.12;
+}
+
+/* Where next: hairline link rows, a serif title and a plain note. */
+
+.link-rows {
+	list-style: none;
+}
+
+.link-rows li {
+	margin: 0;
+}
+
+.link-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0.25rem 1.5rem;
+	align-items: baseline;
+	padding: 1rem 0;
+	color: var(--ink);
+	text-decoration: none;
+	border-bottom: 1px solid var(--rule);
+	transition: border-color var(--hover-duration) ease;
+}
+
+.link-row:hover {
+	color: var(--ink);
+	border-bottom-color: var(--ink);
+}
+
+.link-row-title {
+	font-family: var(--font-serif);
+	font-size: 1.375rem;
+	line-height: 1.25;
+}
+
+.link-row-desc {
+	font-size: 0.875rem;
+	line-height: 1.55;
+	color: var(--ink-2);
+}
+
+@container home (min-width: 40rem) {
+	.link-row {
+		grid-template-columns: 12.5rem minmax(0, 1fr);
+	}
+}
+
+/* Hover feedback only where a pointer can actually hover. */
+@media (hover: none) {
+	.link-row:hover {
+		border-bottom-color: var(--rule);
+	}
+}
+
+@media (forced-colors: active) {
+	.overprint::before,
+	.overprint::after {
+		display: none;
+	}
+
+	:focus-visible {
+		outline: 2px solid Highlight;
+		outline-offset: 2px;
+	}
+}
+
 /* pullhook. Everything above is the shared docs stylesheet. */
+
+.sl-markdown-content .link-rows {
+	padding: 0;
+	margin: 0;
+}
+
+/* Starlight sets a linked heading inline, so its wrapper draws the section hairline. */
+.sl-markdown-content .sl-heading-wrapper.level-h2 {
+	padding-top: 1.5rem;
+	margin-top: 2.5rem;
+	border-top: 1px solid var(--rule);
+}
+
+.sl-markdown-content .sl-heading-wrapper.level-h2 > h2:not(:where(.not-content *)) {
+	padding-top: 0;
+	margin-top: 0;
+	border-top: 0;
+}
+
+/* A page that opens on a heading already has the title's hairline above it. */
+.sl-markdown-content > .sl-heading-wrapper.level-h2:first-child {
+	padding-top: 0;
+	margin-top: 0;
+	border-top: 0;
+}
 
 /* Each release section already has a heading, and the page supplies the title. */
 .changelog > h1 {
@@ -802,7 +900,7 @@ main:has(.note-row) .sl-container {
 	color: var(--ink-3);
 }
 
-.reference-table .fallback {
+.reference-table td.fallback {
 	font-family: var(--font-mono);
 	font-size: 0.75rem;
 	color: var(--ink-2);

@@ -217,6 +217,8 @@ Astro and Starlight, published to `docs.howmanysmall.com/pullhook` by `.github/w
 - Config field descriptions live in `src/data/config-fields.ts`; an undescribed `schema.json` property fails the build.
 - The version, release targets, changelog, and config tables are read from the repository at build time.
 - Links between pages include the `/pullhook` base; a test fails on a broken one.
+- `src/styles/custom.css` is the stylesheet the sloptor and small-rules docs share; only the section at its end is
+  pullhook's own. Match those sites rather than restyling Starlight here.
 - Colors come from `src/styles/palette.css`. Data colors are only for the home page's file map.
 
 ## Key Dependencies

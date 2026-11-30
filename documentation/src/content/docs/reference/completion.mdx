@@ -5,9 +5,7 @@ description: Generates shell completion scripts for bash, zsh, fish, elvish, and
 
 import FlagTable from "$components/reference/flag-table.astro";
 
-`completion` generates shell completion scripts for bash, zsh, fish, elvish, and PowerShell.
-
-```bash title="Terminal"
+```bash
 pullhook completion bash > ~/.local/share/bash-completion/completions/pullhook
 pullhook completion zsh > "${fpath[1]}/_pullhook"
 pullhook completion fish > ~/.config/fish/completions/pullhook.fish

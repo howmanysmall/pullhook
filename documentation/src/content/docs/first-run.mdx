@@ -3,20 +3,18 @@ title: Your first run
 description: Preview a rule with --dry-run, then let the hook run it for real.
 ---
 
-Preview a rule with `--dry-run`, then let the hook run it for real.
-
 ## Preview
 
 `--dry-run` prints what would run without running it, so it's the safest way to check a pattern:
 
-```bash title="Terminal"
+```bash
 pullhook --pattern "packages/*/package-lock.json" --command "npm install" --dry-run
 ```
 
 It diffs against the [automatic base](/pullhook/guide/changes/), so right after a pull it shows exactly what the hook
 would have done. At other times, name a base yourself:
 
-```bash title="Terminal"
+```bash
 pullhook --pattern "**/*.rs" --command "cargo test" --base origin/main --dry-run
 ```
 
@@ -25,7 +23,7 @@ pullhook --pattern "**/*.rs" --command "cargo test" --base origin/main --dry-run
 Drop `--dry-run`. When one command runs, its output streams live. When several directories run in parallel, each
 command's output is captured and printed afterwards, in order.
 
-```bash title="Terminal"
+```bash
 pullhook --pattern "packages/*/package-lock.json" --command "npm install"
 ```
 
@@ -56,7 +54,7 @@ interrupted: 0
 
 `pullhook init` writes a starter `pullhook.json` that installs dependencies when they change. `pullhook run` runs it.
 
-```bash title="Terminal"
+```bash
 pullhook init
 pullhook run --dry-run
 ```

@@ -6,7 +6,7 @@ description: pullhook compares the commit before the pull with HEAD, then matche
 pullhook compares the commit before the pull with `HEAD`, then matches the changed paths against your globs. The base it
 picks decides what counts as changed.
 
-```bash title="Terminal"
+```bash
 git diff --name-only HEAD@{1} HEAD
 pullhook run --dry-run
 ```

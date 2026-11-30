@@ -5,8 +5,6 @@ description: Release installers for macOS, Linux, and Windows, or install throug
 
 import InstallTabs from "$components/install-tabs.astro";
 
-There are release installers for macOS, Linux, and Windows, and you can also install through mise or Cargo.
-
 <InstallTabs />
 
 - **Shell and PowerShell:** these download the latest [GitHub release](https://github.com/howmanysmall/pullhook/releases)
@@ -16,13 +14,9 @@ There are release installers for macOS, Linux, and Windows, and you can also ins
 - **Cargo:** builds from the repository's default branch, which needs a Rust toolchain. pullhook isn't published to
   crates.io, hence `--git`.
 
-:::note
-The Homebrew formula and the npm installer package are gone as of 2.0. See [Upgrading from 1.x](/pullhook/upgrading/).
-:::
-
 ## Check it
 
-```bash title="Terminal"
+```bash
 pullhook --version
 ```
 

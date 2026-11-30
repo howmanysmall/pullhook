@@ -5,7 +5,7 @@ description: Named rules, run from the repository root when changed files match 
 
 Config mode runs named rules from the repository root when changed files match their globs.
 
-```bash title="Terminal"
+```bash
 pullhook init
 pullhook run
 ```
@@ -67,7 +67,7 @@ failure. With `"onFailure": "continue"`, later entries still run, and the exit c
 
 ## Checking a config
 
-```bash title="Terminal"
+```bash
 pullhook validate                # is the config valid?
 pullhook explain --all-matches   # why did each rule match, or not?
 pullhook doctor --strict         # repository, config, diff base, and install detection

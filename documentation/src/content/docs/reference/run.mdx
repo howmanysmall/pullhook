@@ -8,7 +8,7 @@ import FlagTable from "$components/reference/flag-table.astro";
 `run` runs the config rules whose globs match the paths a pull changed. `explain` evaluates the same plan without
 running anything.
 
-```bash title="Terminal"
+```bash
 pullhook run
 pullhook run --dry-run --json
 ```
@@ -30,7 +30,7 @@ pullhook run --dry-run --json
 
 ## Examples
 
-```bash title="Terminal"
+```bash
 pullhook run --rule lint --rule typecheck
 git diff --name-only main | pullhook explain --changed-files-stdin
 pullhook run --require-match --dry-run

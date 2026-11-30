@@ -7,7 +7,7 @@ import FlagTable from "$components/reference/flag-table.astro";
 
 This is the form without a subcommand, with the flags `git-pull-run` users know.
 
-```bash title="Terminal"
+```bash
 pullhook --pattern "**/*.rs" --command "cargo test"
 pullhook --install --hook post-merge
 ```
@@ -24,7 +24,7 @@ It needs either `--pattern` or `--install`.
 
 ## Examples
 
-```bash title="Terminal"
+```bash
 # Reinstall in every package whose lockfile changed
 pullhook --pattern "packages/*/package-lock.json" --command "npm install"
 

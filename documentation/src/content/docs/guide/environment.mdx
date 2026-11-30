@@ -26,14 +26,14 @@ Windows, which a large pull would exceed.
 
 Show what changed in each package before reinstalling it:
 
-```bash title="Terminal"
+```bash
 pullhook --pattern "packages/*/package.json" --shell \
   --command 'git diff --stat "$PULLHOOK_BASE" "$PULLHOOK_HEAD" -- . && npm install'
 ```
 
 Apply only the migrations the pull added:
 
-```bash title="Terminal"
+```bash
 pullhook --pattern "migrations/*.sql" --once --shell \
   --command 'while read -r file; do psql -f "$file"; done < "$PULLHOOK_MATCHED_FILE_LIST"'
 ```

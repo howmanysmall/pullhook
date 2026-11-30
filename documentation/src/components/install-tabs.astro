@@ -6,7 +6,7 @@ import { installMethods } from "$data/install.ts";
 <Tabs syncKey="install">
 	{installMethods.map(({ command, label, language }) => (
 		<TabItem label={label}>
-			<Code code={command} frame="none" lang={language} wrap={true} />
+			<Code code={command} lang={language} />
 		</TabItem>
 	))}
 </Tabs>

@@ -5,7 +5,7 @@ description: Commands that take --json print exactly one document on stdout, wit
 
 Every command accepts `--json` and prints exactly one document on stdout, with a stable code on failure.
 
-```bash title="Terminal"
+```bash
 pullhook run --json | jq .status
 pullhook explain --all-matches --json
 ```
