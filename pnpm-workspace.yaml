@@ -62,7 +62,7 @@ catalogs:
     astro: 7.4.13
     shiki: 4.6.0
   lint:
-    "@biomejs/biome": 2.6.6
+    "@biomejs/biome": 2.6.9
     "@isentinel/eslint-config": 8.0.0
     "@pobammer-ts/small-rules": 3.13.2
     eslint: 10.16.0
