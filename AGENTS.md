@@ -232,13 +232,18 @@ Jobs set up through `.github/actions/setup-rust` (mise-action plus rust-cache), 
 | `package.json`, `pnpm-workspace.yaml` | JS tooling: pnpm (`devEngines`), catalogs, and the `tools/*` workspace |
 | `eslint.config.ts`, `oxlint.config.ts`, `tools/` | isentinel-lint configuration |
 | `biome.jsonc`, `.oxfmtrc.json` | Biome and oxfmt settings |
-| `dist-workspace.toml` | `cargo-dist` release configuration |
+| `dist-workspace.toml` | `cargo-dist` release configuration, including the `release-notes` post-announce job |
+| `communique.toml` | Instructions and model for the release notes communique writes |
 | `schema.json` | Generated config JSON Schema |
 
 ## Release
 
-`cargo-release` handles versioning and `cargo-dist` handles distribution; see [RELEASE.md](./RELEASE.md). Update
-`CHANGELOG.md`, then run `cargo release <major|minor|patch>`.
+`cargo-release` handles versioning and `cargo-dist` handles distribution; see [RELEASE.md](./RELEASE.md). Write the
+notes under `## [Unreleased]` in `CHANGELOG.md` (the release commit dates them), then run
+`./scripts/release.sh <major|minor|patch>` on `main`. After cargo-dist publishes the release,
+`.github/workflows/release-notes.yml` (a dist `post-announce-jobs` entry) replaces the notes part of its body with
+communique's notes (`communique.toml`), keeping dist's install and download sections: `scripts/mark-release-notes.sh`
+adds the markers `--preserve-sections` needs. `mise run release-notes <tag>` regenerates them locally.
 
-Artifacts go to GitHub Releases, Homebrew (`howmanysmall/pullhook`), and shell/PowerShell installers, for `aarch64`
+Artifacts go to GitHub Releases and shell/PowerShell installers, for `aarch64`
 and `x86_64` on macOS, Linux and Windows.

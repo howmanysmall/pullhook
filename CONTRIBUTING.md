@@ -140,7 +140,7 @@ feat: Add new feature
 ## Releases
 
 Releases are managed by `cargo-release` and `cargo-dist`; see [RELEASE.md](./RELEASE.md). Artifacts are published to
-GitHub Releases, Homebrew (`howmanysmall/pullhook`), and the shell/PowerShell installers.
+GitHub Releases and the shell/PowerShell installers.
 
 ## Questions?
 

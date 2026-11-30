@@ -1,0 +1,55 @@
+name: Release notes
+
+# Called by release.yml (cargo-dist's `post-announce-jobs`) after the GitHub Release exists. dist
+# writes the CHANGELOG.md section for the tag, then install instructions and a download table.
+# communique replaces only the notes part; when it fails, the CHANGELOG.md notes stay.
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  release-notes:
+    # communique edits the GitHub Release.
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # communique needs the previous tag and every commit since it.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Mise toolchain
+        uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
+        with:
+          experimental: true
+          install_args: communique
+
+      - env:
+          COMMUNIQUE_OPENROUTER_API_KEY: ${{ secrets.COMMUNIQUE_OPENROUTER_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.COMMUNIQUE_OPENROUTER_API_KEY }}
+          RELEASE_BASELINE: ${{ vars.RELEASE_BASELINE }}
+        name: Generate release notes
+        run: |
+          # RELEASE_BASELINE (repository variable) names the previous tag when
+          # communique's auto-detection is wrong. Empty means auto-detect.
+          echo "Release baseline: ${RELEASE_BASELINE:-auto}"
+          # Without markers, --preserve-sections would append below the download table.
+          if ! scripts/mark-release-notes.sh "$GITHUB_REF_NAME"; then
+            echo "::warning title=release notes not marked::Keeping the CHANGELOG.md release notes."
+            exit 0
+          fi
+          if ! communique generate "$GITHUB_REF_NAME" ${RELEASE_BASELINE:+"$RELEASE_BASELINE"} --github-release --preserve-sections; then
+            echo "::warning title=communique failed::Keeping the CHANGELOG.md release notes."
+          fi
+
+    timeout-minutes: 30

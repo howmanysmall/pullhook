@@ -12,12 +12,14 @@ cargo.binstall_native = true
 [tools]
 "cargo:cargo-audit" = "latest"
 "cargo:cargo-nextest" = "latest"
+"cargo:cargo-release" = "latest"
 "cargo:cargo-shear" = "latest"
 betterleaks = "latest"
 bun = "latest"
 cargo-deny = "latest"
 # Keep in sync with `cargo-dist-version` in dist-workspace.toml: `dist generate --check` compares against it.
 cargo-dist = "0.31.0"
+communique = "latest"
 hk = { version = "2.14.0", workflow = "release.yml" }
 jactionlint = "latest"
 mr-boxington = { version = "latest", workflow = "release.yml@refs/heads/main" }
@@ -143,6 +145,29 @@ case "${usage_type?}" in
 		;;
 esac
 '''
+
+[tasks.release-notes]
+description = "Regenerate a GitHub release's notes with communique, keeping its install instructions and downloads."
+usage = """
+arg <tag> {
+	help "Git tag to generate release notes for (e.g. v2.0.0)"
+}
+flag "--max-tokens <max_tokens>" default="131072" {
+	help "Maximum output tokens for the LLM response"
+}
+complete "tag" run="git tag --sort=-creatordate 2>/dev/null"
+"""
+shell = "sh -o errexit -c"
+run = """
+scripts/mark-release-notes.sh "${usage_tag?}"
+GITHUB_TOKEN="$(gh auth token)" OPENAI_API_KEY="${OPENAI_API_KEY:-$OPENROUTER_API_KEY}" \
+	communique generate --config communique.toml --github-release --preserve-sections "${usage_tag?}" \
+	--max-tokens "${usage_max_tokens:-131072}"
+"""
+
+[tasks.release-status]
+description = "Show recent Release workflow runs in GitHub Actions."
+run = "gh run list --workflow release.yml --limit 5"
 
 [tasks.type-check]
 description = "Type-checks the TypeScript with tsrs without emitting files."
